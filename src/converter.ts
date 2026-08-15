@@ -21,7 +21,6 @@ export const IS_BROWSER =
 // init block. Top-level `import "node:module"` would fail at parse time in
 // browsers; deferring to a conditional dynamic import keeps the source
 // browser-safe without needing a build-time shim swap.
-let __filename: string | undefined;
 let __dirname: string | undefined;
 let require: NodeJS.Require | undefined;
 let path: PathModule | undefined;
@@ -31,10 +30,14 @@ if (typeof process !== "undefined" && process.versions?.node && !IS_BROWSER) {
   // Synchronous builtin access (Node 22.3+) avoids top-level await and keeps
   // this ESM module require()-able from CJS consumers.
   const getBuiltin = (
-    process as unknown as { getBuiltinModule?: (id: string) => any }
+    process as unknown as { getBuiltinModule?: (id: string) => unknown }
   ).getBuiltinModule;
-  const moduleMod = getBuiltin ? getBuiltin.call(process, "node:module") : undefined;
-  const urlMod = getBuiltin ? getBuiltin.call(process, "node:url") : undefined;
+  const moduleMod = getBuiltin
+    ? (getBuiltin.call(process, "node:module") as typeof import("node:module"))
+    : undefined;
+  const urlMod = getBuiltin
+    ? (getBuiltin.call(process, "node:url") as typeof import("node:url"))
+    : undefined;
   if (moduleMod && urlMod) {
     const nodeFilename = urlMod.fileURLToPath(import.meta.url) as string;
     const lastSep = Math.max(
@@ -42,7 +45,6 @@ if (typeof process !== "undefined" && process.versions?.node && !IS_BROWSER) {
       nodeFilename.lastIndexOf("\\")
     );
     const nodeRequire = moduleMod.createRequire(import.meta.url) as NodeJS.Require;
-    __filename = nodeFilename;
     __dirname = lastSep >= 0 ? nodeFilename.slice(0, lastSep) : nodeFilename;
     require = nodeRequire;
     path = nodeRequire("path") as PathModule;
@@ -223,6 +225,33 @@ export const resolveBindings = (candidate: unknown): BindingsLoader => {
   throw new TypeError("bindings is not a function");
 };
 
+/**
+ * Apply the native-addon fallback policy. Native acceleration is optional, so
+ * an absent platform prebuild is quiet by default. Operators can request a
+ * concise diagnostic or make the addon mandatory explicitly.
+ * @internal
+ */
+export const handleNativeLoadFailure = (
+  error: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+  warn: (message: string) => void = console.warn
+): undefined => {
+  if (env.BIGINT_BUFFER_REQUIRE_NATIVE === "1") {
+    throw new Error(
+      "bigint-buffer: native bindings are required but unavailable",
+      { cause: error }
+    );
+  }
+  if (
+    env.BIGINT_BUFFER_DEBUG === "1" &&
+    env.BIGINT_BUFFER_SILENT_NATIVE_FAIL !== "1"
+  ) {
+    const detail = error instanceof Error ? ` (${error.message})` : "";
+    warn(`bigint-buffer: native bindings unavailable; using pure JS fallback${detail}`);
+  }
+  return undefined;
+};
+
 /* c8 ignore start */
 const loadWithNodeGypBuild = (): ConverterInterface | undefined => {
   if (!path || !require) return undefined;
@@ -264,13 +293,7 @@ export function loadNative(): ConverterInterface | undefined {
   } catch (err) {
     nativeLoadError = err;
     isNative = false;
-    if (process.env?.BIGINT_BUFFER_SILENT_NATIVE_FAIL !== "1") {
-      console.warn(
-        "bigint-buffer: Failed to load native bindings; using pure JS fallback. Run npm run rebuild to restore native.",
-        nativeLoadError
-      );
-    }
-    return undefined;
+    return handleNativeLoadFailure(nativeLoadError);
   }
 }
 /* c8 ignore stop */

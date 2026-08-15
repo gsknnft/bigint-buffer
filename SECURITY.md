@@ -22,7 +22,8 @@ This package does not run install-time lifecycle scripts.
 The package reads the following environment variables. Treat them with the same trust as the rest of the process environment — anyone who can set them can already influence process behavior.
 
 - `BIGINT_BUFFER_NATIVE_PATH` — appended to the search path for the `bigint_buffer.node` native binding. If an attacker controls this variable they can cause the package to load and execute an arbitrary `.node` binary. **Do not propagate untrusted environment variables into Node processes that import this package.**
-- `BIGINT_BUFFER_SILENT_NATIVE_FAIL` — suppress the warning printed when the native binding fails to load.
+- `BIGINT_BUFFER_SILENT_NATIVE_FAIL` — suppress the optional debug fallback diagnostic when the native binding fails to load.
+- `BIGINT_BUFFER_REQUIRE_NATIVE` — when set to `1`, fail startup instead of using the pure-JS fallback if the native addon cannot be loaded.
 - `BIGINT_BUFFER_DEBUG` — enables verbose path-resolution logging. Do not enable in production; paths may be logged to wherever stdout is routed.
 
 ## Input-Size Considerations

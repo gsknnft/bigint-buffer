@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-08-14
+
+### Fixed
+- Treat an unavailable optional native addon as the expected pure-JS runtime path instead of printing a full error stack on every process start. Set `BIGINT_BUFFER_DEBUG=1` for a concise fallback diagnostic or `BIGINT_BUFFER_REQUIRE_NATIVE=1` to fail closed when native acceleration is mandatory.
+
 ## [2.1.1] - 2026-07-01
 
 ### Fixed

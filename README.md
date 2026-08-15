@@ -98,7 +98,7 @@ The loader tries:
 2. `bindings` - resolves with an explicit `module_root`
 3. Pure JS fallback (always available)
 
-Override the search root with `BIGINT_BUFFER_NATIVE_PATH` (treat as code-execution-equivalent - see [SECURITY.md](SECURITY.md)). Enable verbose path logging with `BIGINT_BUFFER_DEBUG=1` or silence fallback warnings with `BIGINT_BUFFER_SILENT_NATIVE_FAIL=1`.
+Override the search root with `BIGINT_BUFFER_NATIVE_PATH` (treat as code-execution-equivalent - see [SECURITY.md](SECURITY.md)). Missing native bindings fall back silently because acceleration is optional. Enable concise diagnostics and verbose path logging with `BIGINT_BUFFER_DEBUG=1`, suppress even debug fallback messages with `BIGINT_BUFFER_SILENT_NATIVE_FAIL=1`, or require the native addon with `BIGINT_BUFFER_REQUIRE_NATIVE=1`.
 
 ## Browser Support
 
