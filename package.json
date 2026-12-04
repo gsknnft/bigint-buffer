@@ -1,6 +1,6 @@
 {
   "name": "@gsknnft/bigint-buffer",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "type": "module",
   "description": "Modern, ESM-only bigint/Buffer conversion with optional native acceleration and fixed-point helpers",
   "main": "dist/index.js",
@@ -53,7 +53,7 @@
     "prebuilds": "prebuildify --napi --strip",
     "clean": "node -e \"const fs=require('node:fs');for(const p of ['build','dist','node_modules'])fs.rmSync(p,{recursive:true,force:true});fs.rmSync('package-lock.json',{force:true});\"",
     "clean:js": "node -e \"const fs=require('node:fs');for(const p of ['build','dist'])fs.rmSync(p,{recursive:true,force:true});\"",
-    "prepublishOnly": "npm run clean:js && npm run build && npm run test && npm audit --omit=dev && node -e \"const fs=require('node:fs');const path=require('node:path');if(fs.existsSync('build')){for(const f of fs.readdirSync('build')){if(/^(Makefile|gyp-.*|.*\\.mk|.*\\.Makefile)$/.test(f))fs.rmSync(path.join('build',f),{force:true});}}for(const f of fs.readdirSync('.'))if(f.endsWith('.tgz'))fs.rmSync(f,{force:true});\"",
+    "prepublishOnly": "node scripts/check-prebuilds.mjs && npm run clean:js && npm run build && npm run test && npm audit --omit=dev && node -e \"const fs=require('node:fs');const path=require('node:path');if(fs.existsSync('build')){for(const f of fs.readdirSync('build')){if(/^(Makefile|gyp-.*|.*\\.mk|.*\\.Makefile)$/.test(f))fs.rmSync(path.join('build',f),{force:true});}}for(const f of fs.readdirSync('.'))if(f.endsWith('.tgz'))fs.rmSync(f,{force:true});\"",
     "publish:release": "npm publish --provenance --access public"
   },
   "repository": {
@@ -90,6 +90,7 @@
     "buffer": "^6.0.3",
     "eslint": "^9.39.1",
     "globals": "^17.6.0",
+    "node-gyp": "13.1.0",
     "playwright": "^1.60.0",
     "prebuildify": "^6.0.1",
     "tsx": "^4.20.3",

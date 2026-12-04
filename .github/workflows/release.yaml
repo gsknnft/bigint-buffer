@@ -53,6 +53,19 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Check native reads with UndefinedBehaviorSanitizer
+        if: matrix.name == 'linux-x64-glibc'
+        env:
+          CFLAGS: -fsanitize=undefined -fno-sanitize-recover=undefined
+          LDFLAGS: -fsanitize=undefined
+        run: |
+          npm ci --ignore-scripts
+          rm -rf prebuilds
+          npx prebuildify --napi --tag-libc
+          rm -rf build
+          find prebuilds -name '*.node' -exec nm -u {} + | grep '__ubsan_handle_'
+          node scripts/test-native-prebuild.mjs
+
       # N-API prebuilds are ABI-stable, so one build per platform/arch covers
       # every supported Node version. Linux builds are tagged glibc/musl so
       # node-gyp-build picks the right one at runtime.
@@ -61,9 +74,10 @@ jobs:
         shell: bash
         run: |
           npm ci --ignore-scripts
+          rm -rf prebuilds
           npx prebuildify --napi --strip ${{ startsWith(matrix.name, 'linux') && '--tag-libc' || '' }} ${{ matrix.flags }}
           rm -rf build
-          node -e "const n=require('node-gyp-build')('.');if(n.toBigInt(Buffer.from([1,2]),true)!==258n)throw new Error('prebuild smoke test failed')"
+          node scripts/test-native-prebuild.mjs
           ls -R prebuilds
 
       - name: Build and smoke-test prebuild (musl container)
@@ -72,9 +86,10 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work ${{ matrix.container }} sh -ec '
             apk add --no-cache python3 make g++
             npm ci --ignore-scripts
+            rm -rf prebuilds
             npx prebuildify --napi --strip --tag-libc
             rm -rf build
-            node -e "const n=require(\"node-gyp-build\")(\".\");if(n.toBigInt(Buffer.from([1,2]),true)!==258n)throw new Error(\"prebuild smoke test failed\")"
+            node scripts/test-native-prebuild.mjs
             ls -R prebuilds
           '
 
@@ -132,7 +147,7 @@ jobs:
         run: npm run prepublishOnly
 
       - name: Verify packed install (JS fallback and native prebuild)
-        run: npm run test:package
+        run: npm run test:package -- "$RUNNER_TEMP/bigint-buffer-release.tgz"
         env:
           TEST_PACKAGE_NATIVE: '1'
 
@@ -140,4 +155,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
+        run: npm publish "$RUNNER_TEMP/bigint-buffer-release.tgz" --provenance --access public

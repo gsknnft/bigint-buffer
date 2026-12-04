@@ -4,8 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BIT_MASK(n) (~( ((~0ull) << ((n)-1)) << 1 ))
-
 // Temporary staging capacity for conversion paths. Keeps small payloads on
 // stack and avoids heap churn on hot paths.
 #define STACK_TMP_BYTES 256u
@@ -103,33 +101,27 @@ napi_value toBigInt(napi_env env, napi_callback_info info) {
   }
   memcpy(bufTemp, buffer, len);
   uint64_t* as_64_aligned = (uint64_t*)bufTemp;
-  size_t overflow_in_bits = overflow_len << 3;
-
   napi_value out;
   if (big_endian) {
-    if (len_in_words == 1) {
-      as_64_aligned[0] = not_64_aligned
-                             ? bswap64(as_64_aligned[0]) >> overflow_in_bits
-                             : bswap64(as_64_aligned[0]);
-    } else {
-      uint64_t temp;
-      size_t last_word = len_in_words - 1;
-      size_t end_ptr = last_word;
-      int32_t offset;
-      for (offset = 0; offset < (int32_t)(len_in_words / 2); offset++) {
-        temp = as_64_aligned[offset];
-        as_64_aligned[offset] = as_64_aligned[end_ptr];
-        as_64_aligned[end_ptr] = temp;
-        end_ptr--;
-      }
-      uint64_t prev_overflow = 0;
-      for (offset = (int32_t)last_word; offset >= 0; offset--) {
-        uint64_t as_little_endian = bswap64(as_64_aligned[offset]);
-        uint64_t overflow = as_little_endian & BIT_MASK(overflow_in_bits);
-        as_64_aligned[offset] = not_64_aligned
-                                    ? (as_little_endian >> overflow_in_bits) | prev_overflow
-                                    : as_little_endian;
-        prev_overflow = overflow << (64 - overflow_in_bits);
+    for (size_t first = 0; first < len_in_words / 2; first++) {
+      size_t last = len_in_words - 1 - first;
+      uint64_t first_word = as_64_aligned[first];
+      as_64_aligned[first] = bswap64(as_64_aligned[last]);
+      as_64_aligned[last] = bswap64(first_word);
+    }
+    if (len_in_words & 1) {
+      size_t middle = len_in_words / 2;
+      as_64_aligned[middle] = bswap64(as_64_aligned[middle]);
+    }
+
+    // After reversing the bytes, remove the low padding only for partial words.
+    if (overflow_len != 0) {
+      size_t shift = overflow_len * 8;
+      uint64_t carry = 0;
+      for (size_t i = len_in_words; i > 0; i--) {
+        uint64_t word = as_64_aligned[i - 1];
+        as_64_aligned[i - 1] = (word >> shift) | carry;
+        carry = word << (64 - shift);
       }
     }
   }

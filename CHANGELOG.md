@@ -4,10 +4,26 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-04
+
+### Fixed
+- **Native prebuilds for every platform actually ship.** The 2.2.0 tarball on npm contained only the Windows x64 binary, so Linux and macOS installs used the JS fallback. 2.2.1 ships all eight prebuilds listed in 2.2.0.
+- **Undefined behavior in the native big-endian reader.** For inputs whose length was a multiple of 8 bytes and longer than one word, `toBigInt` evaluated a shift by 64 bits and a mask built from a negative shift. The results were discarded, but the C standard does not define these shifts, and optimizing compilers may miscompile the surrounding loop. The loop now reverses whole words and shifts out padding only when the input ends in a partial word.
+
+### Changed
+- Release CI now publishes the exact tarball it verified. Before publishing it checks that the tarball contains exactly the eight expected prebuilds and no build intermediates, then installs it and requires native loading on the release runner.
+- Each prebuild job checks native big-endian and little-endian reads against a reference at word and staging-buffer boundaries (1–264 bytes), using offset slices. The Linux x64 job also runs that check against a build instrumented with UndefinedBehaviorSanitizer.
+- `prepublishOnly` refuses to run unless all eight prebuilds are present, which blocks a local `npm publish` from shipping only the host binary.
+- Pinned `node-gyp` 13.1.0 as a devDependency. The copy bundled with npm failed to locate Visual Studio on current Windows runners.
+
+### Tests
+- Added native-versus-JS parity tests for reads, writes, `*Into` writes at offsets, and signed encoding. They cover offset `Uint8Array` views and pooled `Buffer` slices at 20 widths from 1 to 1024 bytes.
+- Detached `ArrayBuffer` inputs are now covered by tests. Reads throw `TypeError` and `*Into` writes throw `RangeError` before reaching either implementation.
+
 ## [2.2.0] - 2026-12-04
 
 ### Added
-- Native prebuilds for Linux x64/arm64 (glibc and musl), macOS x64/arm64, and Windows x64/arm64, built and smoke-tested per platform in the release workflow. Previously only a Windows x64 prebuild shipped.
+- Native prebuilds for Linux x64/arm64 (glibc and musl), macOS x64/arm64, and Windows x64/arm64, built and smoke-tested per platform in the release workflow. Previously only a Windows x64 prebuild shipped. *The published 2.2.0 tarball still contained only Windows x64; fixed in 2.2.1.*
 - Signed two's-complement conversions: `toSignedBigIntBE`, `toSignedBigIntLE`, `toSignedBufferBE`, and `toSignedBufferLE`. Writers reject values outside the signed range for the given width; readers and writers require at least one byte.
 - Fixed-width unsigned presets for `u64`, `u128`, `u256`, and `u512`: `toU{bits}BE` / `toU{bits}LE` read and require exactly the preset width; `u{bits}ToBufferBE` / `u{bits}ToBufferLE` write and reject negative values and overflow.
 - `BIGINT_BUFFER_DISABLE_NATIVE=1` forces the pure-JS path in both entry points. It takes precedence over `BIGINT_BUFFER_REQUIRE_NATIVE` and `BIGINT_BUFFER_NATIVE_PATH`.
