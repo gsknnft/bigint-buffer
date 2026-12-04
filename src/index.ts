@@ -290,7 +290,7 @@ function writeInto(
 
 /**
  * Write a BigInt into an existing buffer using big-endian encoding, starting at `offset`.
- * Does not allocate. Returns the number of bytes written (always === width).
+ * Reuses the target's storage. Returns the number of bytes written.
  */
 export function toBufferBEInto(
   num: bigint,
@@ -303,7 +303,7 @@ export function toBufferBEInto(
 
 /**
  * Write a BigInt into an existing buffer using little-endian encoding, starting at `offset`.
- * Does not allocate. Returns the number of bytes written (always === width).
+ * Reuses the target's storage. Returns the number of bytes written.
  */
 export function toBufferLEInto(
   num: bigint,
@@ -313,6 +313,93 @@ export function toBufferLEInto(
 ): number {
   return writeInto(num, width, target, offset, false, "toBufferLEInto");
 }
+
+function readSigned(input: ByteInput, bigEndian: boolean): bigint {
+  const buf = toBufferInput(input);
+  if (buf.length === 0) throw new RangeError("Signed input must contain at least one byte");
+  return BigInt.asIntN(buf.length * 8, converter.toBigInt(buf, bigEndian));
+}
+
+function writeSigned(num: bigint, width: number, bigEndian: boolean): Buffer {
+  assertWidth(width, "Signed integer");
+  if (width === 0) throw new RangeError("Signed width must be at least one byte");
+  if (typeof num !== "bigint") throw new TypeError("Expected a bigint");
+  if (BigInt.asIntN(width * 8, num) !== num) {
+    throw new RangeError(`Signed integer does not fit in ${width} bytes`);
+  }
+  // Arithmetic right shifts sign-extend negative values in the JS writer.
+  // The native writer only accepts non-negative inputs.
+  const writer = num < 0n ? jsConverter : converter;
+  return writer.fromBigInt(num, Buffer.allocUnsafe(width), bigEndian);
+}
+
+/** Read a big-endian two's-complement integer. */
+export function toSignedBigIntBE(input: ByteInput): bigint {
+  return readSigned(input, true);
+}
+
+/** Read a little-endian two's-complement integer. */
+export function toSignedBigIntLE(input: ByteInput): bigint {
+  return readSigned(input, false);
+}
+
+/** Write a big-endian two's-complement integer, rejecting overflow. */
+export function toSignedBufferBE(num: bigint, width: number): Buffer {
+  return writeSigned(num, width, true);
+}
+
+/** Write a little-endian two's-complement integer, rejecting overflow. */
+export function toSignedBufferLE(num: bigint, width: number): Buffer {
+  return writeSigned(num, width, false);
+}
+
+function unsignedPreset(width: number) {
+  function read(input: ByteInput, bigEndian: boolean): bigint {
+    const buf = toBufferInput(input);
+    if (buf.length !== width) throw new RangeError(`Expected exactly ${width} bytes`);
+    return converter.toBigInt(buf, bigEndian);
+  }
+
+  function write(num: bigint, bigEndian: boolean): Buffer {
+    if (typeof num !== "bigint") throw new TypeError("Expected a bigint");
+    if (BigInt.asUintN(width * 8, num) !== num) {
+      throw new RangeError(`Unsigned integer does not fit in ${width} bytes`);
+    }
+    return converter.fromBigInt(num, Buffer.allocUnsafe(width), bigEndian);
+  }
+
+  return {
+    readBE: (input: ByteInput) => read(input, true),
+    readLE: (input: ByteInput) => read(input, false),
+    writeBE: (num: bigint) => write(num, true),
+    writeLE: (num: bigint) => write(num, false),
+  };
+}
+
+export const {
+  readBE: toU64BE,
+  readLE: toU64LE,
+  writeBE: u64ToBufferBE,
+  writeLE: u64ToBufferLE,
+} = unsignedPreset(8);
+export const {
+  readBE: toU128BE,
+  readLE: toU128LE,
+  writeBE: u128ToBufferBE,
+  writeLE: u128ToBufferLE,
+} = unsignedPreset(16);
+export const {
+  readBE: toU256BE,
+  readLE: toU256LE,
+  writeBE: u256ToBufferBE,
+  writeLE: u256ToBufferLE,
+} = unsignedPreset(32);
+export const {
+  readBE: toU512BE,
+  readLE: toU512LE,
+  writeBE: u512ToBufferBE,
+  writeLE: u512ToBufferLE,
+} = unsignedPreset(64);
 
 // ========== Conversion Utilities ==========
 

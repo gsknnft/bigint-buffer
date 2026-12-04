@@ -1,4 +1,7 @@
 ﻿import { performance } from 'node:perf_hooks';
+import { cpus } from 'node:os';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import BN from 'bn.js';
 import * as conv from '../src/conversion.js';
 import * as rootLib from '../src/index.js';
@@ -20,14 +23,14 @@ function runCase(test: BenchCase, targetMs = 300): BenchResult {
   for (let i = 0; i < 2000; i++) test.fn();
 
   let iterations = 1024;
-  let elapsed = 0;
+  let elapsed: number;
 
-  while (elapsed < targetMs) {
+  while (true) {
     const start = performance.now();
     for (let i = 0; i < iterations; i++) test.fn();
     elapsed = performance.now() - start;
-    if (elapsed < targetMs) iterations *= 2;
-    if (iterations > 1 << 24) break;
+    if (elapsed >= targetMs || iterations >= (1 << 24)) break;
+    iterations *= 2;
   }
 
   const opsPerSec = (iterations / elapsed) * 1000;
@@ -66,15 +69,13 @@ const bnLargeValue = new BN(
 );
 
 const bigIntToBufferWithStringBE = (n: bigint, width: number): Buffer => {
+  if (width === 0) return Buffer.alloc(0);
   const hex = n.toString(16);
-  return Buffer.from(hex.padStart(width * 2, '0').slice(0, width * 2), 'hex');
+  return Buffer.from(hex.padStart(width * 2, '0').slice(-width * 2), 'hex');
 };
 
 const bigIntToBufferWithStringLE = (n: bigint, width: number): Buffer => {
-  const hex = n.toString(16);
-  const out = Buffer.from(hex.padStart(width * 2, '0').slice(0, width * 2), 'hex');
-  out.reverse();
-  return out;
+  return bigIntToBufferWithStringBE(n, width).reverse();
 };
 
 const b1 = Buffer.from('0123456789ABCDEF0123456789ABCDEF', 'hex');
@@ -157,10 +158,49 @@ const cases: BenchCase[] = [
   { name: 'bigint multiply', fn: () => n1 * n2 },
 ];
 
-for (const test of cases) {
-  try {
+async function runComparison(safePath?: string): Promise<void> {
+  const width = 32;
+  const bytes = Buffer.from('00112233445566778899aabbccddeeff'.repeat(2), 'hex');
+  const value = BigInt(`0x${bytes.toString('hex')}`);
+  const scratch = Buffer.alloc(width);
+  const compareCases: BenchCase[] = [
+    { name: 'Package read', fn: () => rootLib.toBigIntBE(bytes) },
+    { name: 'Package allocating write', fn: () => rootLib.toBufferBE(value, width) },
+    {
+      name: 'Package write into reused buffer',
+      fn: () => {
+        rootLib.toBufferBEInto(value, width, scratch);
+        return scratch;
+      },
+    },
+    { name: 'Hex-string read', fn: () => BigInt(`0x${bytes.toString('hex')}`) },
+    { name: 'Hex-string write', fn: () => bigIntToBufferWithStringBE(value, width) },
+  ];
+
+  if (safePath) {
+    const safe = await import(pathToFileURL(resolve(safePath)).href);
+    compareCases.push(
+      { name: 'bigint-buffer-safe read', fn: () => safe.toBigIntBE(bytes) },
+      { name: 'bigint-buffer-safe write', fn: () => safe.toBufferBE(value, width) },
+    );
+  }
+
+  console.log(`Node ${process.version}, ${process.platform}/${process.arch}, ${cpus()[0]?.model}`);
+  console.log(`${width}-byte BE input, ${rootLib.isNative ? 'native addon' : 'JS fallback'}`);
+  for (const test of compareCases) {
+    const result = test.fn();
+    const matches = typeof result === 'bigint'
+      ? result === value
+      : Buffer.isBuffer(result) && result.equals(bytes);
+    if (!matches) throw new Error(`${test.name} produced a different result`);
     printResult(runCase(test));
-  } catch (err) {
-    console.error(`${test.name} error:`, err);
+  }
+}
+
+if (process.argv[2] === '--comparison') {
+  await runComparison(process.argv[3]);
+} else {
+  for (const test of cases) {
+    printResult(runCase(test));
   }
 }

@@ -6,7 +6,7 @@ dist/
 build/
 *.tsbuildinfo
 .rollup.cache/
-
+.npm-cache/
 # Test output / coverage
 coverage/
 .types/

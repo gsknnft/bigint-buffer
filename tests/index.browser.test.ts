@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-// Browser smoke test - runs in real chromium under @vitest/browser+playwright.
-// Imports the source through vite's transform so we verify the polyfill-free
-// build path actually works in a browser environment end-to-end.
-
 describe("browser smoke test", async () => {
-  const mod = await import("../src/index.js");
+  const mod = await import("@gsknnft/bigint-buffer");
+  const conversion = await import("@gsknnft/bigint-buffer/conversion");
 
   it("imports without referencing Node-only globals", () => {
     expect(typeof mod.toBigIntBE).toBe("function");
@@ -33,7 +30,7 @@ describe("browser smoke test", async () => {
     expect(mod.toBigIntLE(buf)).toBe(value);
   });
 
-  it("zero-allocation toBufferBEInto writes into a Uint8Array view", () => {
+  it("writes into a Uint8Array view", () => {
     const target = new Uint8Array(16);
     const written = mod.toBufferBEInto(0x1122334455667788n, 8, target, 4);
     expect(written).toBe(8);
@@ -49,6 +46,13 @@ describe("browser smoke test", async () => {
   it("base64 round-trip", () => {
     const value = 0xdeadbeefn;
     expect(mod.base64ToBigint(mod.bigintToBase64(value))).toBe(value);
+  });
+
+  it("preserves Buffer methods and the conversion subpath", () => {
+    const bytes = mod.toSignedBufferBE(-257n, 2);
+    expect(bytes.toString("hex")).toBe("feff");
+    expect(mod.toSignedBigIntBE(bytes)).toBe(-257n);
+    expect(conversion.toBigIntBE(bytes)).toBe(65279n);
   });
 
   it("width safety ceiling is enforced in the browser too", () => {

@@ -17,10 +17,7 @@ export const IS_BROWSER =
   typeof globalThis !== "undefined" &&
   typeof (globalThis as { document?: unknown }).document !== "undefined";
 
-// All Node-only module wiring is gated by IS_BROWSER and lifted into an async
-// init block. Top-level `import "node:module"` would fail at parse time in
-// browsers; deferring to a conditional dynamic import keeps the source
-// browser-safe without needing a build-time shim swap.
+// Keep Node builtins out of the static import graph for browser consumers.
 let __dirname: string | undefined;
 let require: NodeJS.Require | undefined;
 let path: PathModule | undefined;
@@ -125,9 +122,6 @@ const candidateRoots = (): string[] => {
   const resourcesPath =
     typeof process !== "undefined" &&
     (process as { resourcesPath?: string }).resourcesPath;
-
-  // explicit override
-  add(process.env?.BIGINT_BUFFER_NATIVE_PATH);
 
   // installed package root and its dist output
   add(pkgRoot);
@@ -252,6 +246,36 @@ export const handleNativeLoadFailure = (
   return undefined;
 };
 
+function loadNativeOverride(root: string): ConverterInterface {
+  if (!path || !fs || !require) {
+    throw new Error("Native loading is unavailable");
+  }
+  const rootPrefix = path.parse(root).root;
+  if (
+    !path.isAbsolute(root) ||
+    (process.platform === "win32" && (
+      rootPrefix.length === 1 || /^[\\/]{2}[?.][\\/]/.test(root)
+    )) ||
+    root.split(process.platform === "win32" ? /[\\/]/ : "/").includes("..") ||
+    root.includes("\0")
+  ) {
+    throw new Error("BIGINT_BUFFER_NATIVE_PATH must be an absolute directory without '..' segments");
+  }
+
+  const directory = fs.realpathSync(root);
+  const candidate = path.join(directory, "build", "Release", "bigint_buffer.node");
+  const distCandidate = path.join(directory, "dist", "build", "Release", "bigint_buffer.node");
+  const binary = fs.realpathSync(fs.existsSync(candidate) ? candidate : distCandidate);
+  const relative = path.relative(directory, binary);
+  if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+    throw new Error("Native binding resolves outside BIGINT_BUFFER_NATIVE_PATH");
+  }
+  if (path.extname(binary) !== ".node" || !fs.statSync(binary).isFile()) {
+    throw new Error("BIGINT_BUFFER_NATIVE_PATH must contain a native binary");
+  }
+  return require(binary) as ConverterInterface;
+}
+
 /* c8 ignore start */
 const loadWithNodeGypBuild = (): ConverterInterface | undefined => {
   if (!path || !require) return undefined;
@@ -272,6 +296,16 @@ const loadWithNodeGypBuild = (): ConverterInterface | undefined => {
 export function loadNative(): ConverterInterface | undefined {
   nativeLoadError = undefined;
   if (!require) return undefined;
+  if (process.env.BIGINT_BUFFER_DISABLE_NATIVE === "1") return undefined;
+  const override = process.env.BIGINT_BUFFER_NATIVE_PATH;
+  if (override !== undefined) {
+    try {
+      return loadNativeOverride(override);
+    } catch (err) {
+      return handleNativeLoadFailure(err);
+    }
+  }
+
   const req = require;
   // Prefer node-gyp-build (supports prebuilds) and fall back to bindings.
   const fromNodeGypBuild = loadWithNodeGypBuild();

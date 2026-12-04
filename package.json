@@ -6,15 +6,18 @@
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
-  "browser": "dist/index.js",
+  "browser": "./dist/browser/index.js",
+  "gypfile": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/browser/index.js",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./conversion": {
       "types": "./dist/conversion.d.ts",
+      "browser": "./dist/browser/conversion.js",
       "import": "./dist/conversion.js",
       "default": "./dist/conversion.js"
     },
@@ -33,18 +36,19 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vite build --mode browser && vitest run",
     "test:node": "vitest run --project node",
-    "test:browser": "vitest run --project browser",
+    "test:browser": "vite build --mode browser && vitest run --project browser",
     "test:watch": "vitest watch",
-    "coverage": "vitest run --coverage --pool=forks",
+    "coverage": "vitest run --project node --coverage --pool=forks",
+    "test:package": "node scripts/test-package.mjs",
     "lint": "eslint .",
     "fix": "eslint . --fix",
     "benchmark": "tsx bench/index.bench.ts",
     "typedoc": "typedoc --out docs src/index.ts src/conversion.ts --excludePrivate --excludeProtected --exclude '**/*+(spec|test|bench).ts'",
     "sync:native": "tsx ./scripts/sync-native.ts",
     "declare": "node -e \"require('node:fs').rmSync('dist/types',{recursive:true,force:true})\" && tsc -p tsconfig.declarations.json --declaration --emitDeclarationOnly --outDir dist/types && tsx ./scripts/copy-dts.ts",
-    "build": "vite build && tsc -p tsconfig.json && npm run declare && npm run sync:native",
+    "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && npm run declare && npm run sync:native",
     "rebuild": "node-gyp rebuild && npm run build",
     "prebuilds": "prebuildify --napi --strip --target 24.10.0 --platform win32 --arch x64",
     "clean": "node -e \"const fs=require('node:fs');for(const p of ['build','dist','node_modules'])fs.rmSync(p,{recursive:true,force:true});fs.rmSync('package-lock.json',{force:true});\"",
@@ -67,7 +71,7 @@
     "esm",
     "napi",
     "native",
-    "zero-allocation",
+    "serialization",
     "cryptography",
     "web3"
   ],
@@ -83,6 +87,7 @@
     "@vitest/browser-playwright": "^4.1.7",
     "@vitest/coverage-v8": "^4.1.7",
     "bn.js": "^5.2.2",
+    "buffer": "^6.0.3",
     "eslint": "^9.39.1",
     "globals": "^17.6.0",
     "playwright": "^1.60.0",
@@ -95,7 +100,7 @@
     "vitest": "^4.1.7"
   },
   "engines": {
-    "node": ">=24.9.0",
+    "node": ">=22.12.0",
     "npm": ">=10.0.0"
   },
   "publishConfig": {
@@ -104,8 +109,5 @@
   "contributors": [
     "Gordon Skinner <gsknnft@gmail.com> (https://github.com/gsknnft)",
     "Michael Wei <mwei@vmware.com> (https://github.com/no2chem)"
-  ],
-  "dependencies": {
-    "buffer": "^6.0.3"
-  }
+  ]
 }
