@@ -4,6 +4,40 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Fixed-stride batch APIs.**
+  - `toBigIntBEBatch` / `toBigIntLEBatch(input, { width, count?, offset?, stride? })` read many same-width unsigned records.
+  - `toBufferBEBatchInto` / `toBufferLEBatchInto(values, target, { width, offset?, stride? })` write them.
+  - `toBufferBEBatch` / `toBufferLEBatch(values, width)` pack them into a new Buffer.
+  - Layout and values are validated before any byte is read or written. Writers reject negative or overflowing values instead of truncating them. No per-record views are allocated.
+  - Records up to 8 bytes use word-sized JS reads and writes; wider records use the native addon when loaded. On the benchmark machine, 8-byte native-enabled batch reads ran about 3× faster than a scalar `toBigIntBE(subarray)` loop. At 16 and 32 bytes, batches matched or beat it, within benchmark noise for 16-byte writes. See `bench/batch.bench.ts`.
+- **LEB128 varints.**
+  - `readULEB128` / `readSLEB128` return `{ value, bytesRead }`.
+  - `writeULEB128Into` / `writeSLEB128Into` return the number of bytes written.
+  - `encodeULEB128` / `encodeSLEB128` return a new Buffer, and `uleb128ByteLength` / `sleb128ByteLength` return the encoded size.
+  - Reads are bounded by `maxBits` (default 64), and reject truncated or non-canonical input unless `allowNonCanonical` is set.
+
+- **`@gsknnft/bigint-buffer/js` entry point.**
+  - Same API as the root, built from the same source with the native loader replaced at build time. The file contains no `bindings`, `node-gyp-build`, `require`, or `dlopen` reference, and `isNative` is always `false`.
+  - It is a separate bundle, so another dependency importing the root cannot switch it to native.
+  - It works as a drop-in import for `bigint-buffer@1.x`'s `toBigIntBE`, `toBigIntLE`, `toBufferBE`, and `toBufferLE`.
+
+### Fixed
+- **Negative values behaved differently per platform.** With the native addon, `toBufferBE`/`toBufferLE` and the `*Into` writers threw `RangeError` for negative values. The JS path, used in browsers, in `/js`, and wherever no prebuild loads, silently wrote two's-complement bytes. Both paths now throw `RangeError`, and the message names the signed alternative (`toSignedBufferBE`/`toSignedBufferLE`). Non-bigint values throw `TypeError` on both paths.
+- **Wrong input types produced silently wrong numbers.** JS callers bypassing the types got garbage instead of an error. For example, `toBigIntBE(new Uint16Array([0x1234]))` returned `0x34`, a `DataView` read as `0`, and a string read as its UTF-8 bytes.
+  - Inputs and `*Into` targets now accept `Buffer`, 1-byte typed arrays (`Uint8Array`, `Uint8ClampedArray`, `Int8Array`), `DataView`, `ArrayBuffer`, and `SharedArrayBuffer`, including from other realms. Everything else throws `TypeError`.
+  - A detached target now throws `TypeError`, like a detached input, instead of a misleading length `RangeError`.
+- **`/conversion` was missing the 256 MiB width ceiling** that SECURITY.md documents for `toBufferBE`/`toBufferLE`. A hostile width could request an arbitrarily large allocation there. The ceiling and the input and sign checks now match the root entry point.
+
+### Changed
+- Writing a value wider than `width` still truncates to the low-order bytes on both paths, matching 1.x. Use the batch writers or `u{bits}ToBuffer*` presets when overflow should throw.
+- **Faster JS reads.**
+  - Little-endian reads now shift and add from the most significant word instead of multiplying by a growing BigInt. On the benchmark machine they ran about 1.4–2× faster from 3 bytes up; 1-byte reads take about 5–9 ns.
+  - Both readers convert the 1–7 bytes outside whole 64-bit words with one `readUInt*` call instead of one BigInt per byte. Big-endian reads of 3–13 bytes ran up to 2× faster; wider reads are unchanged.
+  - Results were checked identical to the previous readers for every width from 0 to 80 bytes at several offsets.
+- The JS reader and writer now take a start position internally, so the batch APIs can reuse them.
+- Fixed-point and hex helpers moved into native-free modules, `fixed-point.ts` and `hex.ts`. `/conversion` still exports them. Importing the root no longer loads `/conversion` and runs the native loader a second time.
+
 ## [2.2.1] - 2026-12-04
 
 ### Fixed

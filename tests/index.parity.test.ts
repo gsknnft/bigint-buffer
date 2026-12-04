@@ -108,7 +108,35 @@ describe.skipIf(process.env.BIGINT_BUFFER_DISABLE_NATIVE === "1")("native and JS
       expect(() => lib.toBigIntBE(view)).toThrow(TypeError);
       expect(() => lib.toBigIntLE(backing)).toThrow(TypeError);
       expect(() => lib.toU64BE(view)).toThrow(TypeError);
-      expect(() => lib.toBufferBEInto(1n, 8, view, 0)).toThrow(RangeError);
+      expect(() => lib.toBufferBEInto(1n, 8, view, 0)).toThrow(TypeError);
+    }
+  });
+
+  it("rejects negative values on both implementations", () => {
+    for (const lib of [native, js]) {
+      expect(() => lib.toBufferBE(-1n, 4)).toThrow(/negative.*toSignedBufferBE/);
+      expect(() => lib.toBufferLE(-258n, 4)).toThrow(/negative.*toSignedBufferLE/);
+      expect(() => lib.toBufferBEInto(-1n, 2, new Uint8Array(2))).toThrow(RangeError);
+      expect(() => lib.toBufferBE(5 as never, 4)).toThrow(TypeError);
+    }
+  });
+
+  it("truncates overflow identically on both implementations (1.x behaviour)", () => {
+    expect(js.toBufferBE(2n ** 40n + 5n, 4)).toEqual(native.toBufferBE(2n ** 40n + 5n, 4));
+    expect(js.toBufferLE(2n ** 40n + 5n, 4)).toEqual(native.toBufferLE(2n ** 40n + 5n, 4));
+  });
+
+  it("reads byte views and rejects inputs whose bytes are ambiguous", () => {
+    const bytes = new Uint8Array([0x01, 0x02, 0x03]);
+    for (const lib of [native, js]) {
+      expect(lib.toBigIntBE(new DataView(bytes.buffer, 1, 2))).toBe(0x0203n);
+      expect(lib.toBigIntBE(new Uint8ClampedArray([0xff, 0x01]))).toBe(0xff01n);
+      expect(lib.toBigIntBE(new Int8Array([-1, 1]))).toBe(0xff01n);
+      expect(lib.toBigIntLE(bytes.buffer)).toBe(0x030201n);
+      expect(() => lib.toBigIntBE(new Uint16Array([0x1234]) as never)).toThrow(/2-byte-per-element/);
+      expect(() => lib.toBigIntBE("0102" as never)).toThrow(TypeError);
+      expect(() => lib.toBigIntBE(null as never)).toThrow(TypeError);
+      expect(() => lib.toBufferBEInto(1n, 2, new Uint16Array(2) as never)).toThrow(TypeError);
     }
   });
 });

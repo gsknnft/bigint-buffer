@@ -12,14 +12,26 @@ export {
   compareFixedPoint,
   fixedPointToBigInt,
   toBigIntValue,
-} from "./conversion.js";
+} from "./fixed-point.js";
+export {
+  readULEB128,
+  readSLEB128,
+  writeULEB128Into,
+  writeSLEB128Into,
+  encodeULEB128,
+  encodeSLEB128,
+  uleb128ByteLength,
+  sleb128ByteLength,
+  type LEB128ReadOptions,
+  type LEB128ReadResult,
+} from "./leb128.js";
 import {
   IS_BROWSER,
   loadNative,
   type ConverterInterface,
 } from "./converter.js";
 
-type ByteInput = Buffer | Uint8Array | ArrayBuffer;
+import { assertUnsignedBigInt, toByteBuffer, type ByteInput } from "./bytes.js";
 
 type ReadUint64 = (buf: Buffer, offset: number) => bigint;
 type WriteUint64 = (buf: Buffer, offset: number, value: bigint) => void;
@@ -73,85 +85,99 @@ const write64BE: WriteUint64 = hasWrite64BE
       }
     };
 
-const bufferToBigIntLE = (buf: Buffer): bigint => {
+// Positional readers/writers: operate on buf[start, start + len) so batch
+// APIs can walk a buffer without allocating a view per record.
+// The 1-7 bytes outside whole 64-bit words, read as one integer: Buffer's
+// readUInt*(…, 6) covers 48 bits exactly in a double, so at most one BigInt
+// conversion (two for 7 bytes) instead of one per byte.
+const readTailLE = (buf: Buffer, start: number, n: number): bigint =>
+  n === 1
+    ? BigInt(buf[start])
+    : n <= 6
+      ? BigInt(buf.readUIntLE(start, n))
+      : BigInt(buf.readUIntLE(start, 6)) + (BigInt(buf[start + 6]) << 48n);
+
+const readTailBE = (buf: Buffer, start: number, n: number): bigint =>
+  n === 1
+    ? BigInt(buf[start])
+    : n <= 6
+      ? BigInt(buf.readUIntBE(start, n))
+      : (BigInt(buf[start]) << 48n) + BigInt(buf.readUIntBE(start + 1, 6));
+
+// Walks from the most significant end so it can shift-and-add like readBEAt
+// instead of multiplying by a growing BigInt. Layout: the (len & 7) low-order
+// bytes come first, followed by whole little-endian 64-bit words.
+const readLEAt = (buf: Buffer, start: number, len: number): bigint => {
+  if (len === 8) return read64LE(buf, start);
+  const tail = len & 7;
+  const wordsStart = start + tail;
+
   let result = 0n;
-  let multiplier = 1n;
-  const len = buf.length;
-  const remainder = len & 7;
-
-  for (let i = 0; i < remainder; i++) {
-    result += BigInt(buf[i]) * multiplier;
-    multiplier <<= 8n;
+  for (let offset = start + len - 8; offset >= wordsStart; offset -= 8) {
+    result = (result << 64n) + read64LE(buf, offset);
   }
+  if (tail === 0) return result;
+  return len === tail
+    ? readTailLE(buf, start, tail)
+    : (result << BigInt(tail * 8)) + readTailLE(buf, start, tail);
+};
 
-  for (let offset = remainder; offset < len; offset += 8) {
-    const chunk = read64LE(buf, offset);
-    result += chunk * multiplier;
-    multiplier <<= 64n;
+const readBEAt = (buf: Buffer, start: number, len: number): bigint => {
+  if (len === 8) return read64BE(buf, start);
+  const tail = len & 7;
+  const end = start + len;
+
+  let result = tail === 0 ? 0n : readTailBE(buf, start, tail);
+  for (let offset = start + tail; offset < end; offset += 8) {
+    result = (result << 64n) + read64BE(buf, offset);
   }
-
   return result;
 };
 
-const bufferToBigIntBE = (buf: Buffer): bigint => {
-  const len = buf.length;
-  if (len === 0) return 0n;
-
-  let result = 0n;
-  const remainder = len & 7;
-  let offset = 0;
-
-  if (remainder !== 0) {
-    for (; offset < remainder; offset++) {
-      result = (result << 8n) + BigInt(buf[offset]);
-    }
-  }
-
-  for (; offset < len; offset += 8) {
-    const chunk = read64BE(buf, offset);
-    result = (result << 64n) + chunk;
-  }
-
-  return result;
-};
-
-const writeBigIntToBufferLE = (num: bigint, target: Buffer): Buffer => {
-  const width = target.length;
+const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
   let remaining = num;
-  let offset = 0;
+  let offset = start;
+  const end = start + width;
 
-  const limit = width - (width % 8);
+  const limit = start + width - (width % 8);
   for (; offset < limit; offset += 8) {
     write64LE(target, offset, remaining & 0xffffffffffffffffn);
     remaining >>= 64n;
   }
 
-  for (; offset < width; offset++) {
+  for (; offset < end; offset++) {
     target[offset] = Number(remaining & 0xffn);
     remaining >>= 8n;
   }
-
-  return target;
 };
 
-const writeBigIntToBufferBE = (num: bigint, target: Buffer): Buffer => {
-  const width = target.length;
+const writeBEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
   let remaining = num;
-  let offset = width;
+  let offset = start + width;
 
-  const limit = width & ~7;
+  const limit = start + (width & ~7);
   while (offset > limit) {
     offset--;
     target[offset] = Number(remaining & 0xffn);
     remaining >>= 8n;
   }
 
-  for (; offset > 0; offset -= 8) {
-    const chunk = remaining & 0xffffffffffffffffn;
-    write64BE(target, offset - 8, chunk);
+  for (; offset > start; offset -= 8) {
+    write64BE(target, offset - 8, remaining & 0xffffffffffffffffn);
     remaining >>= 64n;
   }
+};
 
+const bufferToBigIntLE = (buf: Buffer): bigint => readLEAt(buf, 0, buf.length);
+const bufferToBigIntBE = (buf: Buffer): bigint => readBEAt(buf, 0, buf.length);
+
+const writeBigIntToBufferLE = (num: bigint, target: Buffer): Buffer => {
+  writeLEAt(num, target, 0, target.length);
+  return target;
+};
+
+const writeBigIntToBufferBE = (num: bigint, target: Buffer): Buffer => {
+  writeBEAt(num, target, 0, target.length);
   return target;
 };
 
@@ -182,13 +208,8 @@ const assertWidth = (width: number, fnName: string): void => {
   }
 };
 
-const toBufferInput = (input: ByteInput): Buffer => {
-  if (Buffer.isBuffer(input)) return input;
-  if (input instanceof Uint8Array) {
-    return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-  }
-  return Buffer.from(input);
-};
+const toBufferInput = (input: ByteInput, fn = "bigint-buffer"): Buffer =>
+  toByteBuffer(input, fn);
 
 const jsConverter: ConverterInterface = {
   toBigInt: (buf: Buffer, bigEndian = true) =>
@@ -216,7 +237,7 @@ if (!IS_BROWSER) {
  * @returns A BigInt with the little-endian representation of buf.
  */
 export function toBigIntLE(buf: ByteInput): bigint {
-  return converter.toBigInt(toBufferInput(buf), false);
+  return converter.toBigInt(toBufferInput(buf, "toBigIntLE"), false);
 }
 
 export function validateBigIntBuffer(): boolean {
@@ -234,7 +255,7 @@ export function validateBigIntBuffer(): boolean {
  * @returns A BigInt with the big-endian representation of buf.
  */
 export function toBigIntBE(buf: ByteInput): bigint {
-  return converter.toBigInt(toBufferInput(buf), true);
+  return converter.toBigInt(toBufferInput(buf, "toBigIntBE"), true);
 }
 
 /**
@@ -245,6 +266,7 @@ export function toBigIntBE(buf: ByteInput): bigint {
  */
 export function toBufferLE(num: bigint, width: number): Buffer {
   assertWidth(width, "toBufferLE");
+  assertUnsignedBigInt(num, "toBufferLE", "toSignedBufferLE");
   const target = width === 0 ? Buffer.alloc(0) : Buffer.allocUnsafe(width);
   return converter.fromBigInt(num, target, false);
 }
@@ -257,6 +279,7 @@ export function toBufferLE(num: bigint, width: number): Buffer {
  */
 export function toBufferBE(num: bigint, width: number): Buffer {
   assertWidth(width, "toBufferBE");
+  assertUnsignedBigInt(num, "toBufferBE", "toSignedBufferBE");
   const target = width === 0 ? Buffer.alloc(0) : Buffer.allocUnsafe(width);
   return converter.fromBigInt(num, target, true);
 }
@@ -270,21 +293,19 @@ function writeInto(
   fnName: string,
 ): number {
   assertWidth(width, fnName);
+  assertUnsignedBigInt(num, fnName);
   if (!Number.isInteger(offset) || offset < 0) {
     throw new RangeError(`${fnName}: offset must be a non-negative integer`);
   }
-  if (offset + width > target.length) {
+  const bytes = toByteBuffer(target, fnName);
+  if (offset + width > bytes.length) {
     throw new RangeError(
-      `${fnName}: write of ${width} bytes at offset ${offset} exceeds target length ${target.length}`,
+      `${fnName}: write of ${width} bytes at offset ${offset} exceeds target length ${bytes.length}`,
     );
   }
   if (width === 0) return 0;
 
-  const view = Buffer.isBuffer(target)
-    ? target.subarray(offset, offset + width)
-    : Buffer.from(target.buffer, target.byteOffset + offset, width);
-
-  converter.fromBigInt(num, view, bigEndian);
+  converter.fromBigInt(num, bytes.subarray(offset, offset + width), bigEndian);
   return width;
 }
 
@@ -400,6 +421,204 @@ export const {
   writeBE: u512ToBufferBE,
   writeLE: u512ToBufferLE,
 } = unsignedPreset(64);
+
+// ========== Fixed-stride batches ==========
+
+export interface BatchReadOptions {
+  /** Bytes per record (1 or more). */
+  width: number;
+  /** Records to read. Defaults to as many whole records as fit after `offset`. */
+  count?: number;
+  /** Byte offset of the first record (default 0). */
+  offset?: number;
+  /** Bytes from the start of one record to the next (default `width`, minimum `width`). */
+  stride?: number;
+}
+
+export interface BatchWriteOptions {
+  /** Bytes per record (1 or more). */
+  width: number;
+  /** Byte offset of the first record (default 0). */
+  offset?: number;
+  /** Bytes from the start of one record to the next (default `width`, minimum `width`). */
+  stride?: number;
+}
+
+interface BatchLayout {
+  width: number;
+  offset: number;
+  stride: number;
+  count: number;
+}
+
+function resolveBatchLayout(
+  fn: string,
+  available: number,
+  options: BatchReadOptions,
+  count?: number,
+): BatchLayout {
+  if (options === null || typeof options !== "object") {
+    throw new TypeError(`${fn}: options with a width are required`);
+  }
+  const { width, offset = 0, stride = width } = options;
+  assertWidth(width, fn);
+  if (width === 0) throw new RangeError(`${fn}: width must be at least 1`);
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new RangeError(`${fn}: offset must be a non-negative integer`);
+  }
+  if (!Number.isInteger(stride) || stride < width) {
+    throw new RangeError(`${fn}: stride must be an integer no smaller than width`);
+  }
+  if (offset > available) {
+    throw new RangeError(`${fn}: offset ${offset} exceeds length ${available}`);
+  }
+  const fit = available - offset < width ? 0 : Math.floor((available - offset - width) / stride) + 1;
+  const records = count ?? options.count ?? fit;
+  if (!Number.isInteger(records) || records < 0) {
+    throw new RangeError(`${fn}: count must be a non-negative integer`);
+  }
+  if (records > fit) {
+    throw new RangeError(
+      `${fn}: ${records} records of ${width} bytes (stride ${stride}) at offset ${offset} exceed length ${available}`,
+    );
+  }
+  return { width, offset, stride, count: records };
+}
+
+// Measured on bench/batch.bench.ts: up to one 64-bit word, the positional JS
+// readers/writers beat a per-record N-API call; above that the native addon wins.
+const NATIVE_BATCH_MIN_WIDTH = 9;
+
+const useNativeForBatch = (width: number): boolean =>
+  isNative && width >= NATIVE_BATCH_MIN_WIDTH;
+
+function readBatch(input: ByteInput, options: BatchReadOptions, bigEndian: boolean, fn: string): bigint[] {
+  const buf = toBufferInput(input);
+  const { width, offset, stride, count } = resolveBatchLayout(fn, buf.length, options);
+  const out = new Array<bigint>(count);
+  if (useNativeForBatch(width)) {
+    for (let i = 0, pos = offset; i < count; i++, pos += stride) {
+      out[i] = converter.toBigInt(buf.subarray(pos, pos + width), bigEndian);
+    }
+    return out;
+  }
+  const read = bigEndian ? readBEAt : readLEAt;
+  for (let i = 0, pos = offset; i < count; i++, pos += stride) {
+    out[i] = read(buf, pos, width);
+  }
+  return out;
+}
+
+function assertBatchValues(values: ArrayLike<bigint>, width: number, fn: string): void {
+  if (values === null || typeof values !== "object" || !Number.isInteger(values.length)) {
+    throw new TypeError(`${fn}: values must be an array of bigints`);
+  }
+  const bits = BigInt(width * 8);
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (typeof value !== "bigint") {
+      throw new TypeError(`${fn}: values[${i}] is not a bigint`);
+    }
+    // `value >> bits` stays cheap even for huge widths, unlike building 2^bits.
+    if (value < 0n || value >> bits !== 0n) {
+      throw new RangeError(`${fn}: values[${i}] does not fit in ${width} unsigned bytes`);
+    }
+  }
+}
+
+function writeBatch(
+  values: ArrayLike<bigint>,
+  target: Buffer,
+  layout: BatchLayout,
+  bigEndian: boolean,
+): number {
+  const { width, offset, stride, count } = layout;
+  if (useNativeForBatch(width)) {
+    for (let i = 0, pos = offset; i < count; i++, pos += stride) {
+      converter.fromBigInt(values[i], target.subarray(pos, pos + width), bigEndian);
+    }
+    return count === 0 ? 0 : (count - 1) * stride + width;
+  }
+  const write = bigEndian ? writeBEAt : writeLEAt;
+  for (let i = 0, pos = offset; i < count; i++, pos += stride) {
+    write(values[i], target, pos, width);
+  }
+  return count === 0 ? 0 : (count - 1) * stride + width;
+}
+
+function writeBatchInto(
+  values: ArrayLike<bigint>,
+  target: Buffer | Uint8Array,
+  options: BatchWriteOptions,
+  bigEndian: boolean,
+  fn: string,
+): number {
+  const buf = toBufferInput(target);
+  assertBatchValues(values, options?.width, fn);
+  const layout = resolveBatchLayout(fn, buf.length, options, values.length);
+  return writeBatch(values, buf, layout, bigEndian);
+}
+
+function writeBatchAlloc(values: ArrayLike<bigint>, width: number, bigEndian: boolean, fn: string): Buffer {
+  assertWidth(width, fn);
+  if (width === 0) throw new RangeError(`${fn}: width must be at least 1`);
+  assertBatchValues(values, width, fn);
+  const total = values.length * width;
+  if (total > MAX_WIDTH) {
+    throw new RangeError(`${fn}: output of ${total} bytes exceeds maximum ${MAX_WIDTH}`);
+  }
+  const out = Buffer.allocUnsafe(total);
+  writeBatch(values, out, { width, offset: 0, stride: width, count: values.length }, bigEndian);
+  return out;
+}
+
+/**
+ * Read `count` big-endian unsigned records of `width` bytes, `stride` bytes
+ * apart, starting at `offset`. Throws before reading if any record would
+ * extend past the input.
+ */
+export function toBigIntBEBatch(input: ByteInput, options: BatchReadOptions): bigint[] {
+  return readBatch(input, options, true, "toBigIntBEBatch");
+}
+
+/** Little-endian counterpart of {@link toBigIntBEBatch}. */
+export function toBigIntLEBatch(input: ByteInput, options: BatchReadOptions): bigint[] {
+  return readBatch(input, options, false, "toBigIntLEBatch");
+}
+
+/**
+ * Write each value as a big-endian unsigned record of `width` bytes into
+ * `target`, `stride` bytes apart, starting at `offset`. Every value and the
+ * whole layout are validated before any byte is written; bytes between
+ * records are left untouched. Returns the number of bytes spanned from
+ * `offset` to the end of the last record.
+ */
+export function toBufferBEBatchInto(
+  values: ArrayLike<bigint>,
+  target: Buffer | Uint8Array,
+  options: BatchWriteOptions,
+): number {
+  return writeBatchInto(values, target, options, true, "toBufferBEBatchInto");
+}
+
+/** Little-endian counterpart of {@link toBufferBEBatchInto}. */
+export function toBufferLEBatchInto(
+  values: ArrayLike<bigint>,
+  target: Buffer | Uint8Array,
+  options: BatchWriteOptions,
+): number {
+  return writeBatchInto(values, target, options, false, "toBufferLEBatchInto");
+}
+
+/** Pack values as contiguous big-endian records of `width` bytes in a new Buffer. */
+export function toBufferBEBatch(values: ArrayLike<bigint>, width: number): Buffer {
+  return writeBatchAlloc(values, width, true, "toBufferBEBatch");
+}
+
+/** Pack values as contiguous little-endian records of `width` bytes in a new Buffer. */
+export function toBufferLEBatch(values: ArrayLike<bigint>, width: number): Buffer {
+  return writeBatchAlloc(values, width, false, "toBufferLEBatch");
+}
 
 // ========== Conversion Utilities ==========
 

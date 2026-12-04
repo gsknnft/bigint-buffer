@@ -70,6 +70,37 @@ toU256BE(u256ToBufferBE(42n));            // 42n
 
 For unsigned `u64`, `u128`, `u256`, and `u512`, use `toU{bits}BE` or `toU{bits}LE` to read and `u{bits}ToBufferBE` or `u{bits}ToBufferLE` to write. The readers require exactly the preset width. The writers reject negative values and overflow.
 
+## Batches of fixed-width records
+
+Read or write many same-width integers in one call, for example a column of u64 balances or a table of 32-byte hashes:
+
+```ts
+import { toBigIntBEBatch, toBufferBEBatchInto, toBufferBEBatch } from "@gsknnft/bigint-buffer";
+
+const balances = toBigIntBEBatch(page, { width: 8 });                       // every whole 8-byte record
+const ids = toBigIntBEBatch(rows, { width: 16, offset: 4, stride: 40, count: 100 }); // a field inside 40-byte rows
+
+const bytesSpanned = toBufferBEBatchInto(values, target, { width: 32, offset: 0, stride: 48 });
+const packed = toBufferBEBatch(values, 8);                                  // contiguous, new Buffer
+```
+
+`stride` (default `width`) is the distance between record starts and must be at least `width`. If you omit `count`, the reader takes every whole record that fits after `offset` and ignores trailing bytes. Writers check every value and the whole layout before writing any byte, and they leave bytes between records untouched. A batch never allocates a view per record. Up to 8 bytes per record it uses word-sized JS reads and writes; wider records use the native addon when it is loaded. LE variants use the same options.
+
+## LEB128 varints
+
+Unsigned and signed LEB128, as used by WebAssembly, DWARF, and protobuf varints. Bitcoin CompactSize and SCALE compact integers use different encodings and are not supported here.
+
+```ts
+import { readULEB128, writeULEB128Into, encodeSLEB128, readSLEB128 } from "@gsknnft/bigint-buffer";
+
+const { value, bytesRead } = readULEB128(buf, offset);           // u64 by default
+const big = readULEB128(buf, 0, { maxBits: 256 });               // opt in to wider values
+const written = writeULEB128Into(624485n, target, offset);       // returns bytes written
+encodeSLEB128(-123456n);                                         // <Buffer c0 bb 78>
+```
+
+Reads accept values up to `maxBits` (default 64) and reject longer encodings. They also reject truncated input and non-canonical encodings such as `0x80 0x00`, so every value has exactly one encoding. Pass `allowNonCanonical: true` to accept padded forms, such as WebAssembly's fixed-width `u32` padding. Writers always emit the shortest encoding and write nothing if it does not fit. `uleb128ByteLength` and `sleb128ByteLength` return the encoded size.
+
 ## FixedPoint Helpers
 
 ```ts
@@ -100,6 +131,19 @@ npm run rebuild   # compiles the N-API addon and rebuilds dist
 
 Set `BIGINT_BUFFER_DISABLE_NATIVE=1` before importing either entry point to force JavaScript. By default the loader checks for an installed prebuild or local build. To use an explicit addon, set `BIGINT_BUFFER_NATIVE_PATH` to an absolute package root. Its binary must resolve within that directory. Use `BIGINT_BUFFER_REQUIRE_NATIVE=1` to fail when native loading is unavailable, or `BIGINT_BUFFER_DEBUG=1` to show loader diagnostics. [Native loading policy](SECURITY.md)
 
+## Pure-JS entry (`/js`)
+
+`@gsknnft/bigint-buffer/js` exports the same API as the root without any native loading code. Its file contains no `bindings`, `node-gyp-build`, `require`, or `dlopen` reference, and `isNative` is always `false`. Use it when you want an auditable, dependency-free import, for strict bundlers, serverless functions, and edge runtimes.
+
+It also works as a drop-in replacement for `bigint-buffer@1.x`:
+
+```ts
+- import { toBigIntBE, toBigIntLE, toBufferBE, toBufferLE } from "bigint-buffer";
++ import { toBigIntBE, toBigIntLE, toBufferBE, toBufferLE } from "@gsknnft/bigint-buffer/js";
+```
+
+The four functions keep the 1.x signatures. They also accept `Uint8Array` and `ArrayBuffer`, and they throw `RangeError` on an invalid `width` where 1.x did not. The package is ESM; CommonJS `require()` works on Node 22.12 and later.
+
 ## Browser Support
 
 Bundlers that resolve the `browser` export use the browser build for both entry points. It includes a Buffer polyfill, so the same imports and Buffer methods work without installing a separate polyfill. Browser tests run in Chromium, Firefox, and WebKit.
@@ -118,6 +162,7 @@ Native binaries cannot load from inside an asar archive, so unpack `node_modules
 | Subpath | Purpose |
 |---|---|
 | `@gsknnft/bigint-buffer` | Full public API (BigInt<->Buffer, hex/base64/text helpers, fixed-point) |
+| `@gsknnft/bigint-buffer/js` | Same API as the root with no native loading code; always pure JS |
 | `@gsknnft/bigint-buffer/conversion` | Conversion helpers, with the same native loading policy on Node |
 | `@gsknnft/bigint-buffer/build/Release/bigint_buffer.node` | Direct path to a locally built addon after `npm run rebuild` syncs it into `dist`. Published installs load from `prebuilds/` instead. |
 

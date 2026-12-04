@@ -86,6 +86,33 @@ try {
       stdio: "inherit",
     });
   }
+
+  // The /js entry must contain no native loading code at all, and must stay
+  // pure JS even when native loading is required and a prebuild is present.
+  const jsEntry = readFileSync(join(installed, "dist", "js.js"), "utf8");
+  for (const needle of ["bindings", "node-gyp-build", "createRequire", "dlopen", "getBuiltinModule", ".node\""]) {
+    assert.ok(!jsEntry.includes(needle), `dist/js.js references ${needle}`);
+  }
+  for (const [format, load] of [
+    ["module", `import * as js from "@gsknnft/bigint-buffer/js";`],
+    ["commonjs", `const js = require("@gsknnft/bigint-buffer/js");`],
+  ]) {
+    execFileSync(process.execPath, ["--input-type", format, "--eval", `
+      ${load}
+      const n = 2n ** 200n + 5n;
+      if (js.isNative !== false) throw new Error("/js loaded the native addon");
+      if (js.toBigIntBE(js.toBufferBE(n, 32)) !== n || js.toBigIntLE(js.toBufferLE(258n, 2)) !== 258n) {
+        throw new Error("Packed /js API failed");
+      }
+      if (js.readULEB128(js.encodeULEB128(624485n)).value !== 624485n) {
+        throw new Error("Packed /js LEB128 failed");
+      }
+    `], {
+      cwd: scratch,
+      env: { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1", BIGINT_BUFFER_DISABLE_NATIVE: "0" },
+      stdio: "inherit",
+    });
+  }
   if (verifyNative) {
     const env = { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" };
     delete env.BIGINT_BUFFER_DISABLE_NATIVE;

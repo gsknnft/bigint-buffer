@@ -21,6 +21,12 @@
       "import": "./dist/conversion.js",
       "default": "./dist/conversion.js"
     },
+    "./js": {
+      "types": "./dist/index.d.ts",
+      "browser": "./dist/browser/index.js",
+      "import": "./dist/js.js",
+      "default": "./dist/js.js"
+    },
     "./build/Release/bigint_buffer.node": "./dist/build/Release/bigint_buffer.node",
     "./package.json": "./package.json"
   },
@@ -48,7 +54,7 @@
     "typedoc": "typedoc --out docs src/index.ts src/conversion.ts --excludePrivate --excludeProtected --exclude '**/*+(spec|test|bench).ts'",
     "sync:native": "tsx ./scripts/sync-native.ts",
     "declare": "node -e \"require('node:fs').rmSync('dist/types',{recursive:true,force:true})\" && tsc -p tsconfig.declarations.json --declaration --emitDeclarationOnly --outDir dist/types && tsx ./scripts/copy-dts.ts",
-    "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && npm run declare && npm run sync:native",
+    "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && vite build --mode js && npm run declare && npm run sync:native",
     "rebuild": "node-gyp rebuild && npm run build",
     "prebuilds": "prebuildify --napi --strip",
     "clean": "node -e \"const fs=require('node:fs');for(const p of ['build','dist','node_modules'])fs.rmSync(p,{recursive:true,force:true});fs.rmSync('package-lock.json',{force:true});\"",
