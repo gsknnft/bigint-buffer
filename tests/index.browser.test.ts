@@ -61,4 +61,13 @@ describe("browser smoke test", async () => {
       /exceeds maximum/,
     );
   });
+
+  it("encodes varints and compact integers with the bundled Buffer", () => {
+    const u64max = (1n << 64n) - 1n;
+    expect(mod.readCompactSize(mod.encodeCompactSize(u64max))).toEqual({ value: u64max, bytesRead: 9 });
+    expect(Array.from(mod.encodeCompactSize(0xfdn))).toEqual([0xfd, 0xfd, 0x00]);
+    expect(mod.readScaleCompact(mod.encodeScaleCompact(100000000000000n)).value).toBe(100000000000000n);
+    expect(mod.readULEB128(mod.encodeULEB128(624485n)).value).toBe(624485n);
+    expect(mod.toBigIntBEBatch(mod.toBufferBEBatch([1n, 2n, 3n], 8), { width: 8 })).toEqual([1n, 2n, 3n]);
+  });
 });

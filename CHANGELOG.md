@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Bitcoin CompactSize.**
+  - `readCompactSize` returns `{ value, bytesRead }`, and `writeCompactSizeInto` returns the number of bytes written.
+  - `encodeCompactSize` returns a new Buffer, and `compactSizeByteLength` returns the encoded size.
+  - Covers the full uint64 range.
+- **SCALE compact.**
+  - `readScaleCompact`, `writeScaleCompactInto`, `encodeScaleCompact` and `scaleCompactByteLength`, with the same return shapes.
+  - Supports all four modes, up to 2^536 − 1: 67 payload bytes plus the prefix byte.
+- Both readers reject non-canonical (longer than necessary) and truncated encodings. Both writers write nothing when the target is too small. Tests cover every mode boundary and the published SCALE reference vectors.
+
 ## [2.3.1] - 2026-12-04
 
 ### Changed

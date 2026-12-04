@@ -88,7 +88,7 @@ const packed = toBufferBEBatch(values, 8);                                  // c
 
 ## LEB128 varints
 
-Unsigned and signed LEB128, as used by WebAssembly, DWARF, and protobuf varints. Bitcoin CompactSize and SCALE compact integers use different encodings and are not supported here.
+Unsigned and signed LEB128, as used by WebAssembly, DWARF, and protobuf varints. For Bitcoin and Substrate formats, see [CompactSize and SCALE compact](#compactsize-and-scale-compact).
 
 ```ts
 import { readULEB128, writeULEB128Into, encodeSLEB128, readSLEB128 } from "@gsknnft/bigint-buffer";
@@ -100,6 +100,30 @@ encodeSLEB128(-123456n);                                         // <Buffer c0 b
 ```
 
 Reads accept values up to `maxBits` (default 64) and reject longer encodings. They also reject truncated input and non-canonical encodings such as `0x80 0x00`, so every value has exactly one encoding. Pass `allowNonCanonical: true` to accept padded forms, such as WebAssembly's fixed-width `u32` padding. Writers always emit the shortest encoding and write nothing if it does not fit. `uleb128ByteLength` and `sleb128ByteLength` return the encoded size.
+
+## CompactSize and SCALE compact
+
+Length-prefixed integer formats used by Bitcoin and Polkadot/Substrate. Each uses the same API shape as LEB128:
+
+```ts
+import {
+  readCompactSize, writeCompactSizeInto, encodeCompactSize, compactSizeByteLength,
+  readScaleCompact, writeScaleCompactInto, encodeScaleCompact, scaleCompactByteLength,
+} from "@gsknnft/bigint-buffer";
+
+encodeCompactSize(253n);                       // <Buffer fd fd 00>
+const { value, bytesRead } = readCompactSize(tx, offset);
+
+encodeScaleCompact(69n);                       // <Buffer 15 01>
+readScaleCompact(Buffer.from("0b00407a10f35a", "hex")).value; // 100000000000000n
+```
+
+| Format | Encoding | Range | Max size |
+|---|---|---|---|
+| Bitcoin CompactSize | `< 0xfd` as one byte; otherwise `0xfd`/`0xfe`/`0xff` followed by a uint16, uint32, or uint64 LE | full uint64 | 9 bytes |
+| SCALE compact | low 2 bits pick single-byte, two-byte, four-byte, or big-integer mode | 0 to 2^536 − 1 | 68 bytes (prefix + 67) |
+
+Readers accept only the shortest encoding of each value, as Bitcoin Core and parity-scale-codec do. They also reject truncated input. Writers write nothing if the encoding does not fit the target. CompactSize accepts the full uint64 range. Bitcoin Core's 32 MiB `MAX_SIZE` limit on vector lengths is a protocol rule, so apply it in your own code.
 
 ## FixedPoint Helpers
 

@@ -25,6 +25,17 @@ export {
   type LEB128ReadOptions,
   type LEB128ReadResult,
 } from "./leb128.js";
+export {
+  readCompactSize,
+  writeCompactSizeInto,
+  encodeCompactSize,
+  compactSizeByteLength,
+  readScaleCompact,
+  writeScaleCompactInto,
+  encodeScaleCompact,
+  scaleCompactByteLength,
+  type CompactReadResult,
+} from "./compact.js";
 import {
   IS_BROWSER,
   loadNative,
