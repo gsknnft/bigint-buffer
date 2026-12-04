@@ -7,7 +7,7 @@ All notable changes to this project are documented in this file.
 ## [2.2.0] - 2026-12-04
 
 ### Added
-- Native prebuilds for Linux x64/arm64 (glibc and musl), macOS universal (x64 + arm64), and Windows x64/arm64, built and smoke-tested per platform in the release workflow. Previously only a Windows x64 prebuild shipped.
+- Native prebuilds for Linux x64/arm64 (glibc and musl), macOS x64/arm64, and Windows x64/arm64, built and smoke-tested per platform in the release workflow. Previously only a Windows x64 prebuild shipped.
 - Signed two's-complement conversions: `toSignedBigIntBE`, `toSignedBigIntLE`, `toSignedBufferBE`, and `toSignedBufferLE`. Writers reject values outside the signed range for the given width; readers and writers require at least one byte.
 - Fixed-width unsigned presets for `u64`, `u128`, `u256`, and `u512`: `toU{bits}BE` / `toU{bits}LE` read and require exactly the preset width; `u{bits}ToBufferBE` / `u{bits}ToBufferLE` write and reject negative values and overflow.
 - `BIGINT_BUFFER_DISABLE_NATIVE=1` forces the pure-JS path in both entry points. It takes precedence over `BIGINT_BUFFER_REQUIRE_NATIVE` and `BIGINT_BUFFER_NATIVE_PATH`.

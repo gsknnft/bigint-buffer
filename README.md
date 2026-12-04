@@ -92,7 +92,7 @@ const back = fromFixedPoint(sum, 9);
 
 ## Native Loading
 
-The package loads the optional C N-API addon when available and otherwise uses JavaScript. The npm tarball ships N-API prebuilds for Linux x64 and arm64 (glibc and musl), macOS (universal x64 + arm64), and Windows x64 and arm64. Nothing compiles at install time, and the manifest disables npm's implicit build hook. On other platforms, the package uses JavaScript unless you compile the addon with `npm run rebuild` from a development checkout.
+The package loads the optional C N-API addon when available and otherwise uses JavaScript. The npm tarball ships N-API prebuilds for Linux x64 and arm64 (glibc and musl), macOS x64 and arm64, and Windows x64 and arm64. Nothing compiles at install time, and the manifest disables npm's implicit build hook. On other platforms, the package uses JavaScript unless you compile the addon with `npm run rebuild` from a development checkout.
 
 ```bash
 npm run rebuild   # compiles the N-API addon and rebuilds dist

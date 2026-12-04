@@ -18,7 +18,8 @@ jobs:
     name: Prebuild ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      # Report every platform; the release job still needs all of them.
+      fail-fast: false
       matrix:
         include:
           - name: linux-x64-glibc
@@ -31,9 +32,12 @@ jobs:
           - name: linux-arm64-musl
             os: ubuntu-24.04-arm
             container: node:22-alpine
-          - name: darwin-universal
+          # Separate native builds: prebuildify's x64+arm64 universal mode
+          # emitted an x86_64-only binary on the arm64 runner.
+          - name: darwin-arm64
             os: macos-latest
-            flags: --arch x64+arm64
+          - name: darwin-x64
+            os: macos-15-intel
           - name: win32-x64
             os: windows-latest
           - name: win32-arm64

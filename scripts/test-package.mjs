@@ -64,7 +64,8 @@ try {
       pack.files.some((file) => file.path.startsWith("prebuilds/") && file.path.endsWith(".node")),
       "Tarball has no prebuilds",
     );
-    const { BIGINT_BUFFER_DISABLE_NATIVE: _ignored, ...env } = process.env;
+    const env = { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" };
+    delete env.BIGINT_BUFFER_DISABLE_NATIVE;
     execFileSync(process.execPath, ["--input-type", "module", "--eval", `
       import * as lib from "@gsknnft/bigint-buffer";
       const n = 2n ** 200n + 5n;
@@ -73,7 +74,7 @@ try {
       }
     `], {
       cwd: scratch,
-      env: { ...env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" },
+      env,
       stdio: "inherit",
     });
     console.log(`Packed native prebuild loaded on ${process.platform}-${process.arch}`);
