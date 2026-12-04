@@ -1,6 +1,6 @@
 {
   "name": "@gsknnft/bigint-buffer",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "type": "module",
   "description": "Modern, ESM-only bigint/Buffer conversion with optional native acceleration and fixed-point helpers",
   "main": "dist/index.js",

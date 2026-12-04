@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-04
+
 ### Changed
 - **Zero dependencies.** Removed the optional `bindings` and `node-gyp-build` dependencies; the native loader is now built in. It looks only for fixed file names, in order:
   1. `build/Release/bigint_buffer.node`
