@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-04
+
+### Added
+- Signed two's-complement conversions: `toSignedBigIntBE`, `toSignedBigIntLE`, `toSignedBufferBE`, and `toSignedBufferLE`. Writers reject values outside the signed range for the given width; readers and writers require at least one byte.
+- Fixed-width unsigned presets for `u64`, `u128`, `u256`, and `u512`: `toU{bits}BE` / `toU{bits}LE` read and require exactly the preset width; `u{bits}ToBufferBE` / `u{bits}ToBufferLE` write and reject negative values and overflow.
+- `BIGINT_BUFFER_DISABLE_NATIVE=1` forces the pure-JS path in both entry points. It takes precedence over `BIGINT_BUFFER_REQUIRE_NATIVE` and `BIGINT_BUFFER_NATIVE_PATH`.
+- Browser tests now run in Chromium, Firefox, and WebKit.
+- `npm run test:package` installs the packed tarball and smoke-tests it; the release workflow runs it before publishing.
+- README benchmark table comparing the native addon, the JS fallback, a Node Buffer/hex-string baseline, and `bigint-buffer-safe`.
+
+### Changed
+- Lowered the Node engine floor from `>=24.9.0` to `>=22.12.0`.
+- `buffer` is no longer a runtime dependency. The browser build bundles it, so the package has zero required runtime dependencies (`bindings` and `node-gyp-build` remain optional).
+- `BIGINT_BUFFER_NATIVE_PATH` is now validated and used exclusively when set. It must be an absolute directory with no `..` segments; the loader resolves symlinks and requires the `.node` binary to stay inside that directory. An invalid or unloadable override follows the normal fallback policy (JS fallback, or a startup error under `BIGINT_BUFFER_REQUIRE_NATIVE=1`) instead of falling through to other search locations.
+- The published manifest sets `gypfile: false` so npm does not run an implicit native build on install.
+- SECURITY.md documents that conversions are optimized for throughput and are not constant-time.
+
 ## [2.1.3] - 2026-08-14
 
 ### Fixed
