@@ -125,6 +125,15 @@ const back = fromFixedPoint(sum, 9);
 
 The package loads the optional C N-API addon when available and otherwise uses JavaScript. The npm tarball ships N-API prebuilds for Linux x64 and arm64 (glibc and musl), macOS x64 and arm64, and Windows x64 and arm64. Nothing compiles at install time, and the manifest disables npm's implicit build hook. On other platforms, the package uses JavaScript unless you compile the addon with `npm run rebuild` from a development checkout.
 
+The loader is built into the package and has no npm dependencies. It looks only for these fixed file names, in order:
+
+1. `build/Release/bigint_buffer.node`, a local `npm run rebuild`
+2. `dist/build/Release/bigint_buffer.node`, the same build synced into `dist`
+3. `prebuilds/<platform>-<arch>/@gsknnft+bigint-buffer.<glibc|musl>.node` on Linux, matched to the running C library
+4. `prebuilds/<platform>-<arch>/@gsknnft+bigint-buffer.node`
+
+On Linux, a glibc binary is never loaded on musl, and a musl binary is never loaded on glibc.
+
 ```bash
 npm run rebuild   # compiles the N-API addon and rebuilds dist
 ```
@@ -133,7 +142,7 @@ Set `BIGINT_BUFFER_DISABLE_NATIVE=1` before importing either entry point to forc
 
 ## Pure-JS entry (`/js`)
 
-`@gsknnft/bigint-buffer/js` exports the same API as the root without any native loading code. Its file contains no `bindings`, `node-gyp-build`, `require`, or `dlopen` reference, and `isNative` is always `false`. Use it when you want an auditable, dependency-free import, for strict bundlers, serverless functions, and edge runtimes.
+`@gsknnft/bigint-buffer/js` exports the same API as the root without any native loading code. Its file contains no `require` or `dlopen` reference and no native loader code, and `isNative` is always `false`. Use it when you want an auditable, dependency-free import, for strict bundlers, serverless functions, and edge runtimes.
 
 It also works as a drop-in replacement for `bigint-buffer@1.x`:
 
@@ -189,7 +198,7 @@ npm run fix            # eslint --fix
 - Node >= 22.12
 - Native prebuilds: Linux x64/arm64 (glibc and musl), macOS x64/arm64, Windows x64/arm64. Other platforms use the JS fallback.
 - Browsers: Chromium, Firefox, and WebKit (tested)
-- Zero required npm runtime dependencies and two optional native loader dependencies
+- Zero npm dependencies (required or optional). The native loader is built in.
 
 ## Benchmarks
 

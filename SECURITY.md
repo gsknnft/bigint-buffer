@@ -15,6 +15,8 @@ This package intentionally includes:
 - Native addon artifacts (`prebuilds/<platform>-<arch>/*.node`) for performance-critical bigint/buffer conversion. Each is built from `src/bigint-buffer.c` on its target platform in the release workflow, smoke-tested there, and published with npm provenance.
 - Optional native build tooling via explicit user action (`npm run rebuild`).
 
+It has **no npm dependencies, required or optional**. The native loader is part of the package. It loads only fixed file names: `build/Release/bigint_buffer.node`, its `dist/` copy, or `prebuilds/<platform>-<arch>/@gsknnft+bigint-buffer[.<glibc|musl>].node`. It never globs or lists directories. Supply-chain scanners may still report "native code" because the tarball contains `.node` binaries. Import `@gsknnft/bigint-buffer/js` to keep native loading code out of your bundle entirely.
+
 The published manifest sets `gypfile: false` to suppress npm's implicit native build. CI checks that a normal install of the packed release succeeds with lifecycle scripts enabled.
 
 The browser build includes `buffer` and its dependencies. Review these build dependencies when auditing browser consumers.

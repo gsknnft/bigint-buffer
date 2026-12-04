@@ -70,10 +70,7 @@ describe("non-8-multiple width tail loop coverage", () => {
   });
 });
 
-describe("bindings module shape resolution", () => {
-  // resolveBindings is internal; we exercise the shape branches indirectly via
-  // its public surface. The native loader is /* c8 ignore */-d, but the
-  // shape-detection logic itself is reachable.
+describe("default runtime", () => {
   it("validateBigIntBuffer succeeds on the default (JS) path", () => {
     expect(lib.validateBigIntBuffer()).toBe(true);
   });

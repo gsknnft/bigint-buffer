@@ -2,8 +2,6 @@ import { Buffer } from "buffer";
 
 export type PathModule = typeof import("path");
 export type FsModule = typeof import("fs");
-export type BindingsLoader = ((name: string) => unknown) &
-  ((options: { bindings: string; module_root?: string }) => unknown);
 
 export interface ConverterInterface {
   toBigInt: (buf: Buffer, bigEndian?: boolean) => bigint;
@@ -11,7 +9,6 @@ export interface ConverterInterface {
 }
 
 export let isNative = false;
-let nativeLoadError: unknown;
 
 export const IS_BROWSER =
   typeof globalThis !== "undefined" &&
@@ -49,6 +46,10 @@ if (typeof process !== "undefined" && process.versions?.node && !IS_BROWSER) {
   }
 }
 
+const debug = (...args: unknown[]): void => {
+  if (process.env.BIGINT_BUFFER_DEBUG) console.log("bigint-buffer:", ...args);
+};
+
 /* c8 ignore start */
 const resolvePackageRoot = (): string | undefined => {
   if (!path || !fs || !__dirname) return undefined;
@@ -85,7 +86,6 @@ const resolvePackageRoot = (): string | undefined => {
 
   const entry =
     tryResolve("@gsknnft/bigint-buffer") ??
-    tryResolve("@gsknnft/bigint-buffer/dist/index.cjs") ??
     tryResolve("@gsknnft/bigint-buffer/dist/index.js");
 
   let dir: string = entry ? path.dirname(entry) : __dirname;
@@ -101,9 +101,7 @@ const resolvePackageRoot = (): string | undefined => {
 
   return undefined;
 };
-/* c8 ignore stop */
 
-/* c8 ignore start */
 const candidateRoots = (): string[] => {
   if (!path || !__dirname) return [];
   const p = path;
@@ -112,10 +110,7 @@ const candidateRoots = (): string[] => {
   const seen = new Set<string>();
   const add = (candidate: string | undefined | null) => {
     if (!candidate) return;
-    const normalized = p.resolve(candidate);
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-    }
+    seen.add(p.resolve(candidate));
   };
 
   const pkgRoot = resolvePackageRoot();
@@ -148,75 +143,95 @@ const candidateRoots = (): string[] => {
   add(p.resolve(d, "../../../../.."));
 
   const roots = Array.from(seen);
-  if (process.env.BIGINT_BUFFER_DEBUG) {
-    console.log("bigint-buffer: candidateRoots:", roots);
-  }
+  debug("candidateRoots:", roots);
   return roots;
-};
-
-export const findModuleRoot = (): string | undefined => {
-  if (!path || !fs) return undefined;
-  for (const root of candidateRoots()) {
-    const candidate = path.join(root, "build", "Release", "bigint_buffer.node");
-    if (process.env.BIGINT_BUFFER_DEBUG) {
-      console.log("bigint-buffer: checking for native at", candidate);
-    }
-    if (fs.existsSync(candidate)) {
-      if (process.env.BIGINT_BUFFER_DEBUG) {
-        console.log("bigint-buffer: found native at", candidate);
-      }
-      return root;
-    }
-    const distCandidate = path.join(
-      root,
-      "dist",
-      "build",
-      "Release",
-      "bigint_buffer.node"
-    );
-    if (process.env.BIGINT_BUFFER_DEBUG) {
-      console.log("bigint-buffer: checking for native at", distCandidate);
-    }
-    if (fs.existsSync(distCandidate)) {
-      if (process.env.BIGINT_BUFFER_DEBUG) {
-        console.log("bigint-buffer: found native at", distCandidate);
-      }
-      return path.join(root, "dist");
-    }
-  }
-  if (process.env.BIGINT_BUFFER_DEBUG) {
-    console.warn(
-      "bigint-buffer: native binary not found in any candidate root"
-    );
-  }
-  return undefined;
 };
 /* c8 ignore stop */
 
+// ---------------------------------------------------------------------------
+// Native binary resolution.
+//
+// Replaces `node-gyp-build` and `bindings` with an exact-name lookup:
+//   1. <root>/build/Release/bigint_buffer.node        (npm run rebuild)
+//   2. <root>/dist/build/Release/bigint_buffer.node   (rebuild synced into dist)
+//   3. <root>/prebuilds/<platform>-<arch>/@gsknnft+bigint-buffer[.<libc>].node
+// On Linux the libc-tagged prebuild is required to match the running libc, so
+// a glibc binary is never loaded on musl (or vice versa). An untagged prebuild
+// is accepted as a fallback for locally built `npm run prebuilds` output.
+// No directory listing, no globbing: only these fixed names are ever loaded.
+// ---------------------------------------------------------------------------
+
+const PREBUILD_NAME = "@gsknnft+bigint-buffer";
+const BUILD_NAME = "bigint_buffer.node";
+
+export type Libc = "glibc" | "musl";
+
 /**
- * Resolve the various shapes that `require("bindings")` can take across the
- * CJS/ESM interop landscape. Exported only so unit tests can exercise each
- * shape branch — not part of the public API surface.
+ * Detect the C library on Linux. Reads the `ldd` script, which names its libc,
+ * and falls back to Alpine's marker file. Returns undefined off Linux.
  * @internal
  */
-export const resolveBindings = (candidate: unknown): BindingsLoader => {
-  if (typeof candidate === "function") {
-    return candidate as BindingsLoader;
-  }
-  if (candidate && typeof candidate === "object") {
-    const maybeDefault = (candidate as { default?: unknown }).default;
-    if (typeof maybeDefault === "function") {
-      return maybeDefault as BindingsLoader;
+export const detectLibc = (
+  platform: string = process.platform,
+  readText: (file: string) => string | undefined = (file) => {
+    try {
+      return fs?.readFileSync(file, "utf8");
+    } catch {
+      return undefined;
     }
-    if (
-      maybeDefault &&
-      typeof maybeDefault === "object" &&
-      typeof (maybeDefault as { default?: unknown }).default === "function"
-    ) {
-      return (maybeDefault as { default: unknown }).default as BindingsLoader;
-    }
+  },
+  exists: (file: string) => boolean = (file) => fs?.existsSync(file) ?? false,
+): Libc | undefined => {
+  if (platform !== "linux") return undefined;
+  const ldd = readText("/usr/bin/ldd");
+  if (ldd !== undefined) {
+    if (ldd.includes("musl")) return "musl";
+    if (/GNU C Library|GLIBC|glibc/.test(ldd)) return "glibc";
   }
-  throw new TypeError("bindings is not a function");
+  return exists("/etc/alpine-release") ? "musl" : "glibc";
+};
+
+/**
+ * Candidate binary paths inside one root, in load-preference order.
+ * @internal
+ */
+export const nativeBinaryCandidates = (
+  root: string,
+  platform: string = process.platform,
+  arch: string = process.arch,
+  libc: Libc | undefined = detectLibc(platform),
+): string[] => {
+  if (!path) return [];
+  const prebuildDir = path.join(root, "prebuilds", `${platform}-${arch}`);
+  return [
+    path.join(root, "build", "Release", BUILD_NAME),
+    path.join(root, "dist", "build", "Release", BUILD_NAME),
+    ...(libc ? [path.join(prebuildDir, `${PREBUILD_NAME}.${libc}.node`)] : []),
+    path.join(prebuildDir, `${PREBUILD_NAME}.node`),
+  ];
+};
+
+/** First existing native binary inside `root`, or undefined. @internal */
+export const resolveNativeBinary = (root: string): string | undefined => {
+  if (!fs) return undefined;
+  for (const candidate of nativeBinaryCandidates(root)) {
+    debug("checking for native at", candidate);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
+};
+
+/**
+ * Root directory that contains a loadable native binary, or undefined.
+ * Kept for compatibility; prefer resolveNativeBinary.
+ */
+export const findModuleRoot = (): string | undefined => {
+  if (!path || !fs) return undefined;
+  for (const root of candidateRoots()) {
+    if (resolveNativeBinary(root)) return root;
+  }
+  debug("native binary not found in any candidate root");
+  return undefined;
 };
 
 /**
@@ -246,23 +261,24 @@ export const handleNativeLoadFailure = (
   return undefined;
 };
 
-// Prefer a local build, then the platform prebuild that node-gyp-build would
-// pick (prebuilds/<platform>-<arch>/, including glibc/musl tags). The caller
-// still verifies the result stays inside the override directory.
-function resolveOverrideBinary(
-  directory: string,
-  candidate: string,
-  distCandidate: string,
-): string {
-  if (fs!.existsSync(candidate)) return candidate;
-  if (fs!.existsSync(distCandidate)) return distCandidate;
-  try {
-    const nodeGypBuild = require!("node-gyp-build") as { resolve?: (dir: string) => string };
-    if (typeof nodeGypBuild.resolve === "function") return nodeGypBuild.resolve(directory);
-  } catch {
-    // No prebuild for this platform, or node-gyp-build is not installed.
+let loadedBinary: string | undefined;
+
+/**
+ * Absolute path of the native binary that was loaded, or undefined when the
+ * JS fallback is in use. Diagnostic only.
+ * @internal
+ */
+export const nativeBinaryPath = (): string | undefined => loadedBinary;
+
+function loadBinary(binary: string): ConverterInterface {
+  const mod = require!(binary) as Partial<ConverterInterface>;
+  if (typeof mod?.toBigInt !== "function" || typeof mod?.fromBigInt !== "function") {
+    throw new Error(`${binary} is not a bigint-buffer native addon`);
   }
-  return distCandidate;
+  loadedBinary = binary;
+  isNative = true;
+  debug("loaded native binary", binary);
+  return mod as ConverterInterface;
 }
 
 function loadNativeOverride(root: string): ConverterInterface {
@@ -282,9 +298,10 @@ function loadNativeOverride(root: string): ConverterInterface {
   }
 
   const directory = fs.realpathSync(root);
-  const candidate = path.join(directory, "build", "Release", "bigint_buffer.node");
-  const distCandidate = path.join(directory, "dist", "build", "Release", "bigint_buffer.node");
-  const binary = fs.realpathSync(resolveOverrideBinary(directory, candidate, distCandidate));
+  const resolved =
+    resolveNativeBinary(directory) ??
+    path.join(directory, "dist", "build", "Release", BUILD_NAME);
+  const binary = fs.realpathSync(resolved);
   const relative = path.relative(directory, binary);
   if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
     throw new Error("Native binding resolves outside BIGINT_BUFFER_NATIVE_PATH");
@@ -292,30 +309,16 @@ function loadNativeOverride(root: string): ConverterInterface {
   if (path.extname(binary) !== ".node" || !fs.statSync(binary).isFile()) {
     throw new Error("BIGINT_BUFFER_NATIVE_PATH must contain a native binary");
   }
-  return require(binary) as ConverterInterface;
+  return loadBinary(binary);
 }
 
 /* c8 ignore start */
-const loadWithNodeGypBuild = (): ConverterInterface | undefined => {
-  if (!path || !require) return undefined;
-  const req = require;
-  try {
-    const load = req("node-gyp-build") as (
-      dir: string
-    ) => ConverterInterface;
-    const pkgRoot = resolvePackageRoot();
-    if (!pkgRoot) return undefined;
-    return load(pkgRoot);
-  } catch (err) {
-    nativeLoadError = err;
-    return undefined;
-  }
-};
-
 export function loadNative(): ConverterInterface | undefined {
-  nativeLoadError = undefined;
-  if (!require) return undefined;
+  loadedBinary = undefined;
+  isNative = false;
+  if (!require || !path || !fs) return undefined;
   if (process.env.BIGINT_BUFFER_DISABLE_NATIVE === "1") return undefined;
+
   const override = process.env.BIGINT_BUFFER_NATIVE_PATH;
   if (override !== undefined) {
     try {
@@ -325,28 +328,25 @@ export function loadNative(): ConverterInterface | undefined {
     }
   }
 
-  const req = require;
-  // Prefer node-gyp-build (supports prebuilds) and fall back to bindings.
-  const fromNodeGypBuild = loadWithNodeGypBuild();
-  if (fromNodeGypBuild) return fromNodeGypBuild;
-
-  try {
-    const rawBindings = req("bindings");
-    const bindings = resolveBindings(rawBindings);
-    const pkgRoot = resolvePackageRoot();
-    const moduleRoot = findModuleRoot() ?? pkgRoot;
-    if (moduleRoot) {
-      return bindings({
-        bindings: "bigint_buffer",
-        module_root: moduleRoot,
-      }) as ConverterInterface;
+  let lastError: unknown;
+  for (const root of candidateRoots()) {
+    const binary = resolveNativeBinary(root);
+    if (!binary) continue;
+    try {
+      return loadBinary(binary);
+    } catch (err) {
+      // A binary that exists but cannot load (wrong ABI/libc, corrupt file):
+      // remember the error and keep looking in the remaining roots.
+      debug("failed to load", binary, err instanceof Error ? err.message : err);
+      lastError = err;
     }
-
-    return bindings("bigint_buffer") as ConverterInterface;
-  } catch (err) {
-    nativeLoadError = err;
-    isNative = false;
-    return handleNativeLoadFailure(nativeLoadError);
   }
+  return handleNativeLoadFailure(
+    lastError ??
+      new Error(
+        `no native binary for ${process.platform}-${process.arch}` +
+          (detectLibc() ? ` (${detectLibc()})` : "")
+      )
+  );
 }
 /* c8 ignore stop */

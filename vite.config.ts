@@ -6,7 +6,7 @@ const nodeBuiltins = [
   ...builtinModules,
   ...builtinModules.map((m) => `node:${m}`),
 ];
-const externalDeps = new Set(["bindings", "node-gyp-build", ...nodeBuiltins]);
+const externalDeps = new Set(nodeBuiltins);
 const require = createRequire(import.meta.url);
 
 // Modes:

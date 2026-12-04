@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,14 +35,11 @@ describe("native loading policy", () => {
   });
 
   it("loads the platform prebuild from an override without build/Release", async () => {
-    const { resolve } = (await import("node-gyp-build")).default as { resolve: (dir: string) => string };
-    let prebuild: string;
-    try {
-      prebuild = resolve(process.cwd());
-    } catch {
-      return; // no prebuild for this platform in the checkout
-    }
-    if (!prebuild.includes(`${sep}prebuilds${sep}`)) return;
+    const { nativeBinaryCandidates } = await import("../src/converter.js");
+    const prebuild = nativeBinaryCandidates(process.cwd()).find(
+      (candidate) => candidate.includes(`${sep}prebuilds${sep}`) && existsSync(candidate),
+    );
+    if (!prebuild) return; // no prebuild for this platform in the checkout
 
     const scratch = mkdtempSync(join(tmpdir(), "bigint-buffer-native-"));
     try {

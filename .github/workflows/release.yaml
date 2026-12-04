@@ -64,11 +64,15 @@ jobs:
           npx prebuildify --napi --tag-libc
           rm -rf build
           find prebuilds -name '*.node' -exec nm -u {} + | grep '__ubsan_handle_'
-          node scripts/test-native-prebuild.mjs
+          npx vite build
+          node scripts/test-native-prebuild.mjs glibc
 
       # N-API prebuilds are ABI-stable, so one build per platform/arch covers
       # every supported Node version. Linux builds are tagged glibc/musl so
-      # node-gyp-build picks the right one at runtime.
+      # the package's own resolver loads the one matching the running libc. The
+      # smoke test imports the built package entry with
+      # BIGINT_BUFFER_REQUIRE_NATIVE=1, so it exercises that resolver rather
+      # than loading the binary directly.
       - name: Build and smoke-test prebuild
         if: ${{ !matrix.container }}
         shell: bash
@@ -77,7 +81,8 @@ jobs:
           rm -rf prebuilds
           npx prebuildify --napi --strip ${{ startsWith(matrix.name, 'linux') && '--tag-libc' || '' }} ${{ matrix.flags }}
           rm -rf build
-          node scripts/test-native-prebuild.mjs
+          npx vite build
+          node scripts/test-native-prebuild.mjs ${{ endsWith(matrix.name, '-glibc') && 'glibc' || '' }}
           ls -R prebuilds
 
       - name: Build and smoke-test prebuild (musl container)
@@ -89,7 +94,8 @@ jobs:
             rm -rf prebuilds
             npx prebuildify --napi --strip --tag-libc
             rm -rf build
-            node scripts/test-native-prebuild.mjs
+            npx vite build
+            node scripts/test-native-prebuild.mjs musl
             ls -R prebuilds
           '
 
@@ -125,8 +131,8 @@ jobs:
         run: npm ci
 
       # Ship only the binaries built and smoke-tested above, never a stale
-      # committed one or a host build/Release (node-gyp-build prefers build/
-      # over prebuilds/, which would shadow the per-platform binaries).
+      # committed one or a host build/Release (the loader prefers build/ over
+      # prebuilds/, which would shadow the per-platform binaries).
       - name: Collect prebuilds
         run: rm -rf prebuilds build
 

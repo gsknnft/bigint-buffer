@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Zero dependencies.** Removed the optional `bindings` and `node-gyp-build` dependencies; the native loader is now built in. It looks only for fixed file names, in order:
+  1. `build/Release/bigint_buffer.node`
+  2. its `dist/` copy
+  3. the libc-matched `prebuilds/<platform>-<arch>/@gsknnft+bigint-buffer.<glibc|musl>.node` on Linux
+  4. an untagged prebuild
+
+  A glibc binary is never loaded on musl or vice versa. Local `npm run rebuild` output, the Electron `app.asar.unpacked` location, `BIGINT_BUFFER_NATIVE_PATH`, `BIGINT_BUFFER_DISABLE_NATIVE`, and `BIGINT_BUFFER_REQUIRE_NATIVE` behave as before.
+- Each release prebuild job now builds the package and imports its entry point with `BIGINT_BUFFER_REQUIRE_NATIVE=1`. It checks which file the package's own resolver loaded, including the libc tag on Linux, then verifies conversions through the public API. Previously the job loaded the binary directly, bypassing the resolver.
+
+### Removed
+- `resolveBindings` (internal) and the unused legacy `scripts/install.cjs`.
+
 ## [2.3.0] - 2026-12-04
 
 ### Added
