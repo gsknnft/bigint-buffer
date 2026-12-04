@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-04
+
 ### Added
 - **Fixed-stride batch APIs.**
   - `toBigIntBEBatch` / `toBigIntLEBatch(input, { width, count?, offset?, stride? })` read many same-width unsigned records.
