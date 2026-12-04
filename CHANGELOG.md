@@ -18,7 +18,7 @@ All notable changes to this project are documented in this file.
 ### Changed
 - Lowered the Node engine floor from `>=24.9.0` to `>=22.12.0`.
 - `buffer` is no longer a runtime dependency. The browser build bundles it, so the package has zero required runtime dependencies (`bindings` and `node-gyp-build` remain optional).
-- `BIGINT_BUFFER_NATIVE_PATH` is now validated and used exclusively when set. It must be an absolute directory with no `..` segments; the loader resolves symlinks and requires the `.node` binary to stay inside that directory. An invalid or unloadable override follows the normal fallback policy (JS fallback, or a startup error under `BIGINT_BUFFER_REQUIRE_NATIVE=1`) instead of falling through to other search locations.
+- `BIGINT_BUFFER_NATIVE_PATH` is now validated and used exclusively when set. It must be an absolute directory with no `..` segments; the loader resolves symlinks and requires the `.node` binary to stay inside that directory. An invalid or unloadable override follows the normal fallback policy (JS fallback, or a startup error under `BIGINT_BUFFER_REQUIRE_NATIVE=1`) instead of falling through to other search locations. The override directory may contain either `build/Release/bigint_buffer.node` or the shipped `prebuilds/` tree.
 - The published manifest sets `gypfile: false` so npm does not run an implicit native build on install.
 - SECURITY.md documents that conversions are optimized for throughput and are not constant-time.
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,38 @@ describe("native loading policy", () => {
     await expect(import("../src/index.js")).rejects.toMatchObject({
       cause: { message: expect.stringContaining("must be an absolute directory") },
     });
+  });
+
+  it("loads the platform prebuild from an override without build/Release", async () => {
+    const { resolve } = (await import("node-gyp-build")).default as { resolve: (dir: string) => string };
+    let prebuild: string;
+    try {
+      prebuild = resolve(process.cwd());
+    } catch {
+      return; // no prebuild for this platform in the checkout
+    }
+    if (!prebuild.includes(`${sep}prebuilds${sep}`)) return;
+
+    const scratch = mkdtempSync(join(tmpdir(), "bigint-buffer-native-"));
+    try {
+      const target = join(scratch, prebuild.slice(process.cwd().length + 1));
+      mkdirSync(join(target, ".."), { recursive: true });
+      copyFileSync(prebuild, target);
+
+      vi.stubEnv("BIGINT_BUFFER_DISABLE_NATIVE", "0");
+      vi.stubEnv("BIGINT_BUFFER_REQUIRE_NATIVE", "1");
+      vi.stubEnv("BIGINT_BUFFER_NATIVE_PATH", scratch);
+
+      const lib = await import("../src/index.js");
+      expect(lib.isNative).toBe(true);
+      expect(lib.toBigIntBE(lib.toBufferBE(2n ** 100n, 16))).toBe(2n ** 100n);
+    } finally {
+      try {
+        rmSync(scratch, { recursive: true, force: true });
+      } catch {
+        // Windows keeps a loaded .node file locked until the process exits.
+      }
+    }
   });
 
   it("rejects a binary reached through a directory link outside the override", async () => {

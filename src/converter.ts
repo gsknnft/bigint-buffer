@@ -246,6 +246,25 @@ export const handleNativeLoadFailure = (
   return undefined;
 };
 
+// Prefer a local build, then the platform prebuild that node-gyp-build would
+// pick (prebuilds/<platform>-<arch>/, including glibc/musl tags). The caller
+// still verifies the result stays inside the override directory.
+function resolveOverrideBinary(
+  directory: string,
+  candidate: string,
+  distCandidate: string,
+): string {
+  if (fs!.existsSync(candidate)) return candidate;
+  if (fs!.existsSync(distCandidate)) return distCandidate;
+  try {
+    const nodeGypBuild = require!("node-gyp-build") as { resolve?: (dir: string) => string };
+    if (typeof nodeGypBuild.resolve === "function") return nodeGypBuild.resolve(directory);
+  } catch {
+    // No prebuild for this platform, or node-gyp-build is not installed.
+  }
+  return distCandidate;
+}
+
 function loadNativeOverride(root: string): ConverterInterface {
   if (!path || !fs || !require) {
     throw new Error("Native loading is unavailable");
@@ -265,7 +284,7 @@ function loadNativeOverride(root: string): ConverterInterface {
   const directory = fs.realpathSync(root);
   const candidate = path.join(directory, "build", "Release", "bigint_buffer.node");
   const distCandidate = path.join(directory, "dist", "build", "Release", "bigint_buffer.node");
-  const binary = fs.realpathSync(fs.existsSync(candidate) ? candidate : distCandidate);
+  const binary = fs.realpathSync(resolveOverrideBinary(directory, candidate, distCandidate));
   const relative = path.relative(directory, binary);
   if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
     throw new Error("Native binding resolves outside BIGINT_BUFFER_NATIVE_PATH");

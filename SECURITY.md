@@ -12,7 +12,7 @@ If private advisory flow is unavailable, open an issue and request a secure cont
 
 This package intentionally includes:
 
-- Native addon artifacts (`*.node`) for performance-critical bigint/buffer conversion.
+- Native addon artifacts (`prebuilds/<platform>-<arch>/*.node`) for performance-critical bigint/buffer conversion. Each is built from `src/bigint-buffer.c` on its target platform in the release workflow, smoke-tested there, and published with npm provenance.
 - Optional native build tooling via explicit user action (`npm run rebuild`).
 
 The published manifest sets `gypfile: false` to suppress npm's implicit native build. CI checks that a normal install of the packed release succeeds with lifecycle scripts enabled.
@@ -23,7 +23,7 @@ The browser build includes `buffer` and its dependencies. Review these build dep
 
 The package reads the following environment variables. Treat them with the same trust as the rest of the process environment — anyone who can set them can already influence process behavior.
 
-- `BIGINT_BUFFER_NATIVE_PATH` — sets an explicit native addon root. Use an absolute directory without `..` segments. The loader resolves symlinks and requires the binary to stay inside that directory. An invalid or unavailable override uses the normal fallback policy. Set this only from a trusted environment and use a directory writable only by trusted accounts.
+- `BIGINT_BUFFER_NATIVE_PATH` — sets an explicit native addon root. Use an absolute directory without `..` segments. The loader uses `build/Release/bigint_buffer.node` (or its `dist/` copy) when present, otherwise the matching `prebuilds/<platform>-<arch>/` binary. It resolves symlinks and requires the binary to stay inside that directory. An invalid or unavailable override uses the normal fallback policy. Set this only from a trusted environment and use a directory writable only by trusted accounts.
 - `BIGINT_BUFFER_DISABLE_NATIVE` — set to `1` before import to skip native loading in both entry points. This takes precedence over `BIGINT_BUFFER_REQUIRE_NATIVE` and `BIGINT_BUFFER_NATIVE_PATH`.
 - `BIGINT_BUFFER_SILENT_NATIVE_FAIL` — suppress the optional debug fallback diagnostic when the native binding fails to load.
 - `BIGINT_BUFFER_REQUIRE_NATIVE` — when set to `1`, fail startup instead of using the pure-JS fallback if the native addon cannot be loaded.

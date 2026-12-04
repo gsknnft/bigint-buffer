@@ -111,7 +111,7 @@ Native addon for the main process; pure JS fallback in the renderer.
 - Main / preload (Node): `@gsknnft/bigint-buffer`
 - Renderer (browser): `@gsknnft/bigint-buffer`
 
-If your packager relocates `bigint_buffer.node`, set `BIGINT_BUFFER_NATIVE_PATH` to the absolute directory containing `build/Release/bigint_buffer.node`. In a typical Electron setup this is the package directory under `resources/app.asar.unpacked/node_modules`.
+Native binaries cannot load from inside an asar archive, so unpack `node_modules/@gsknnft/bigint-buffer/prebuilds/**` (for example with electron-builder's `asarUnpack`). If your packager relocates the package, set `BIGINT_BUFFER_NATIVE_PATH` to the absolute package directory. The loader uses `build/Release/bigint_buffer.node` when present and otherwise the matching `prebuilds/<platform>-<arch>/` binary. In a typical Electron setup this is `resources/app.asar.unpacked/node_modules/@gsknnft/bigint-buffer`.
 
 ## Exports
 
@@ -119,7 +119,7 @@ If your packager relocates `bigint_buffer.node`, set `BIGINT_BUFFER_NATIVE_PATH`
 |---|---|
 | `@gsknnft/bigint-buffer` | Full public API (BigInt<->Buffer, hex/base64/text helpers, fixed-point) |
 | `@gsknnft/bigint-buffer/conversion` | Conversion helpers, with the same native loading policy on Node |
-| `@gsknnft/bigint-buffer/build/Release/bigint_buffer.node` | Direct path to a locally built addon after syncing it into `dist` |
+| `@gsknnft/bigint-buffer/build/Release/bigint_buffer.node` | Direct path to a locally built addon after `npm run rebuild` syncs it into `dist`. Published installs load from `prebuilds/` instead. |
 
 The package ships synchronous ESM with TypeScript declarations. CommonJS can load it through Node's `require(esm)` support.
 
@@ -142,6 +142,8 @@ npm run fix            # eslint --fix
 ## Runtime Compatibility
 
 - Node >= 22.12
+- Native prebuilds: Linux x64/arm64 (glibc and musl), macOS x64/arm64, Windows x64/arm64. Other platforms use the JS fallback.
+- Browsers: Chromium, Firefox, and WebKit (tested)
 - Zero required npm runtime dependencies and two optional native loader dependencies
 
 ## Benchmarks
