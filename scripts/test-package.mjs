@@ -59,6 +59,25 @@ try {
       stdio: "inherit",
     });
   }
+  if (process.env.TEST_PACKAGE_NATIVE === "1") {
+    assert.ok(
+      pack.files.some((file) => file.path.startsWith("prebuilds/") && file.path.endsWith(".node")),
+      "Tarball has no prebuilds",
+    );
+    const { BIGINT_BUFFER_DISABLE_NATIVE: _ignored, ...env } = process.env;
+    execFileSync(process.execPath, ["--input-type", "module", "--eval", `
+      import * as lib from "@gsknnft/bigint-buffer";
+      const n = 2n ** 200n + 5n;
+      if (!lib.isNative || lib.toBigIntBE(lib.toBufferBE(n, 32)) !== n) {
+        throw new Error("Packed native prebuild failed");
+      }
+    `], {
+      cwd: scratch,
+      env: { ...env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" },
+      stdio: "inherit",
+    });
+    console.log(`Packed native prebuild loaded on ${process.platform}-${process.arch}`);
+  }
   console.log(`Packed install passed on Node ${process.version}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

@@ -7,19 +7,88 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write 
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-
 jobs:
+  prebuild:
+    name: Prebuild ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: linux-x64-glibc
+            os: ubuntu-24.04
+          - name: linux-arm64-glibc
+            os: ubuntu-24.04-arm
+          - name: linux-x64-musl
+            os: ubuntu-24.04
+            container: node:22-alpine
+          - name: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            container: node:22-alpine
+          - name: darwin-universal
+            os: macos-latest
+            flags: --arch x64+arm64
+          - name: win32-x64
+            os: windows-latest
+          - name: win32-arm64
+            os: windows-11-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: ${{ !matrix.container }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # N-API prebuilds are ABI-stable, so one build per platform/arch covers
+      # every supported Node version. Linux builds are tagged glibc/musl so
+      # node-gyp-build picks the right one at runtime.
+      - name: Build and smoke-test prebuild
+        if: ${{ !matrix.container }}
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npx prebuildify --napi --strip ${{ startsWith(matrix.name, 'linux') && '--tag-libc' || '' }} ${{ matrix.flags }}
+          rm -rf build
+          node -e "const n=require('node-gyp-build')('.');if(n.toBigInt(Buffer.from([1,2]),true)!==258n)throw new Error('prebuild smoke test failed')"
+          ls -R prebuilds
+
+      - name: Build and smoke-test prebuild (musl container)
+        if: ${{ matrix.container }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ${{ matrix.container }} sh -ec '
+            apk add --no-cache python3 make g++
+            npm ci --ignore-scripts
+            npx prebuildify --napi --strip --tag-libc
+            rm -rf build
+            node -e "const n=require(\"node-gyp-build\")(\".\");if(n.toBigInt(Buffer.from([1,2]),true)!==258n)throw new Error(\"prebuild smoke test failed\")"
+            ls -R prebuilds
+          '
+
+      - name: Upload prebuild
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuild-${{ matrix.name }}
+          path: prebuilds/
+          if-no-files-found: error
+
   release:
     name: Release
-    runs-on: ubuntu-latest
+    needs: prebuild
+    # Pinned: Playwright 1.60 cannot install browser deps on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,41 +102,35 @@ jobs:
           cache: 'npm'
           registry-url: https://registry.npmjs.org/
 
-      - name: Install dependencies (npm ci)
-        id: release_deps_ci
+      - name: Install dependencies
         run: npm ci
-        continue-on-error: true
 
-      - name: Fallback dependency install (npm install)
-        if: steps.release_deps_ci.outcome == 'failure'
-        run: npm install
+      # Ship only the binaries built and smoke-tested above, never a stale
+      # committed one or a host build/Release (node-gyp-build prefers build/
+      # over prebuilds/, which would shadow the per-platform binaries).
+      - name: Collect prebuilds
+        run: rm -rf prebuilds build
 
-      - name: Build artifacts
-        run: npm run build
+      - name: Download prebuilds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: prebuild-*
+          path: prebuilds
+          merge-multiple: true
+
+      - name: List prebuilds
+        run: find prebuilds -name '*.node' -exec ls -l {} +
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Build native addon (optional)
-        run: node-gyp rebuild && npm run sync:native
-        continue-on-error: true
-
-      - name: Check native bindings (informational)
-        run: |
-          if [ -f ./build/Release/bigint_buffer.node ]; then
-            echo "Native addon present — will be included in publish."
-          else
-            echo "Native addon absent — publishing pure-JS build (fallback will be used at runtime)."
-          fi
-
-      - name: Run unit tests
-        run: npm run test
-
-      - name: prepublish
+      - name: prepublish (clean, build, test, audit)
         run: npm run prepublishOnly
 
-      - name: Verify packed install
+      - name: Verify packed install (JS fallback and native prebuild)
         run: npm run test:package
+        env:
+          TEST_PACKAGE_NATIVE: '1'
 
       - name: Publish to npm with provenance
         if: startsWith(github.ref, 'refs/tags/v')
