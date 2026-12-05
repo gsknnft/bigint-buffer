@@ -1,6 +1,6 @@
 {
   "name": "@gsknnft/bigint-buffer",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "description": "Modern bigint/Buffer conversion for ESM and CommonJS, with optional native acceleration and fixed-point helpers",
   "main": "dist/cjs/index.cjs",
@@ -9,8 +9,12 @@
   "browser": "./dist/browser/index.js",
   "typesVersions": {
     "*": {
-      "conversion": ["dist/cjs/conversion.d.cts"],
-      "js": ["dist/cjs/index.d.cts"]
+      "conversion": [
+        "dist/cjs/conversion.d.cts"
+      ],
+      "js": [
+        "dist/cjs/index.d.cts"
+      ]
     }
   },
   "gypfile": false,

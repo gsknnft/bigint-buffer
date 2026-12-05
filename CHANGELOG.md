@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-05
+
 ### Added
 - **CommonJS build.** Every entry point (`.`, `/conversion`, `/js`) now has a `require` export condition pointing at `dist/cjs/*.cjs`, with `.d.cts` declarations.
   - `require()` no longer depends on Node's `require(esm)`, so the package works in Jest's default CommonJS mode and other CommonJS-only loaders.
