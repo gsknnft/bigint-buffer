@@ -6,6 +6,14 @@
 
 BigInt and Buffer conversion for Node.js and browsers, as ESM or CommonJS, with optional native acceleration, writes into reusable buffers, and fixed-point and base-conversion helpers.
 
+> **Replacing `bigint-buffer`?** The original package (last published 1.1.5, 2022) has an unpatched buffer overflow in `toBigIntLE()`, [CVE-2025-3194 / GHSA-3gc7-fjrx-p6mg](https://github.com/advisories/GHSA-3gc7-fjrx-p6mg). This package is not affected: inputs are type-checked, empty buffers return `0n` before the native addon touches memory, and every N-API call is checked. Switch by changing the import to `@gsknnft/bigint-buffer/js` (pure JS) or `@gsknnft/bigint-buffer` (native when available). See [Pure-JS entry](#pure-js-entry-js).
+>
+> If `bigint-buffer` comes in through another dependency, alias it in your `package.json` (npm `overrides`, or `resolutions` for Yarn and pnpm). This needs Node 22.12 or later:
+>
+> ```json
+> "overrides": { "bigint-buffer": "npm:@gsknnft/bigint-buffer@^2.5.0" }
+> ```
+
 ## Install
 
 ```bash
