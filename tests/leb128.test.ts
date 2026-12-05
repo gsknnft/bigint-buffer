@@ -16,6 +16,18 @@ const bytes = (h: string) => Buffer.from(h, "hex");
 const U64_MAX = (1n << 64n) - 1n;
 
 describe("unsigned LEB128", () => {
+  it("uses real byte views for reads and writes without coercing other values", () => {
+    const backing = new Uint8Array([0xaa, 0, 0, 0xaa]);
+    const target = new DataView(backing.buffer, 1, 2);
+    expect(writeULEB128Into(624n, target)).toBe(2);
+    expect(readULEB128(target)).toEqual({ value: 624n, bytesRead: 2 });
+    expect([...backing]).toEqual([0xaa, 0xf0, 0x04, 0xaa]);
+    const wide = new Uint16Array([257]);
+    Object.defineProperty(wide, "BYTES_PER_ELEMENT", { value: 1 });
+    expect(() => readULEB128(wide as never)).toThrow(TypeError);
+    expect(() => readSLEB128("1" as never)).toThrow(TypeError);
+    expect(() => writeULEB128Into(1n, wide as never)).toThrow(TypeError);
+  });
   it.each([
     [0n, "00"],
     [1n, "01"],

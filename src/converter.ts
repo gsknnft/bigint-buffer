@@ -15,7 +15,6 @@ export const IS_BROWSER =
   typeof (globalThis as { document?: unknown }).document !== "undefined";
 
 // Keep Node builtins out of the static import graph for browser consumers.
-let __dirname: string | undefined;
 let require: NodeJS.Require | undefined;
 let path: PathModule | undefined;
 let fs: FsModule | undefined;
@@ -29,17 +28,8 @@ if (typeof process !== "undefined" && process.versions?.node && !IS_BROWSER) {
   const moduleMod = getBuiltin
     ? (getBuiltin.call(process, "node:module") as typeof import("node:module"))
     : undefined;
-  const urlMod = getBuiltin
-    ? (getBuiltin.call(process, "node:url") as typeof import("node:url"))
-    : undefined;
-  if (moduleMod && urlMod) {
-    const nodeFilename = urlMod.fileURLToPath(import.meta.url) as string;
-    const lastSep = Math.max(
-      nodeFilename.lastIndexOf("/"),
-      nodeFilename.lastIndexOf("\\")
-    );
+  if (moduleMod && import.meta.url.startsWith("file:")) {
     const nodeRequire = moduleMod.createRequire(import.meta.url) as NodeJS.Require;
-    __dirname = lastSep >= 0 ? nodeFilename.slice(0, lastSep) : nodeFilename;
     require = nodeRequire;
     path = nodeRequire("path") as PathModule;
     fs = nodeRequire("fs") as FsModule;
@@ -52,60 +42,17 @@ const debug = (...args: unknown[]): void => {
 
 /* c8 ignore start */
 const resolvePackageRoot = (): string | undefined => {
-  if (!path || !fs || !__dirname) return undefined;
-
-  let searchDir: string = __dirname;
-  while (true) {
-    const nmCandidate = path.join(
-      searchDir,
-      "node_modules",
-      "@gsknnft",
-      "bigint-buffer",
-      "package.json"
-    );
-    if (fs.existsSync(nmCandidate)) {
-      return path.dirname(nmCandidate);
-    }
-    const parent = path.dirname(searchDir);
-    if (parent === searchDir) break;
-    searchDir = parent;
+  if (!path || !require) return undefined;
+  try {
+    return path.dirname(require.resolve("@gsknnft/bigint-buffer/package.json"));
+  } catch {
+    return undefined;
   }
-
-  const canResolve =
-    typeof require === "function" &&
-    typeof (require as unknown as { resolve?: unknown }).resolve === "function";
-
-  const tryResolve = (id: string): string | undefined => {
-    if (!canResolve) return undefined;
-    try {
-      return (require as unknown as { resolve: (id: string) => string }).resolve(id);
-    } catch {
-      return undefined;
-    }
-  };
-
-  const entry =
-    tryResolve("@gsknnft/bigint-buffer") ??
-    tryResolve("@gsknnft/bigint-buffer/dist/index.js");
-
-  let dir: string = entry ? path.dirname(entry) : __dirname;
-  while (true) {
-    const pkgPath = path.join(dir, "package.json");
-    if (fs.existsSync(pkgPath)) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-
-  return undefined;
 };
 
 const candidateRoots = (): string[] => {
-  if (!path || !__dirname) return [];
+  if (!path) return [];
   const p = path;
-  const d: string = __dirname;
 
   const seen = new Set<string>();
   const add = (candidate: string | undefined | null) => {
@@ -118,9 +65,8 @@ const candidateRoots = (): string[] => {
     typeof process !== "undefined" &&
     (process as { resourcesPath?: string }).resourcesPath;
 
-  // installed package root and its dist output
+  // Resolve the installation that owns this module, or the app's dependency.
   add(pkgRoot);
-  add(pkgRoot ? p.join(pkgRoot, "dist") : undefined);
 
   // electron packaged path (asar unpacked)
   add(
@@ -134,13 +80,6 @@ const candidateRoots = (): string[] => {
         )
       : undefined
   );
-
-  // relative to compiled artifacts or source
-  add(p.resolve(d, ".."));
-  add(p.resolve(d, "../.."));
-  add(p.resolve(d, "../../.."));
-  add(p.resolve(d, "../../../.."));
-  add(p.resolve(d, "../../../../.."));
 
   const roots = Array.from(seen);
   debug("candidateRoots:", roots);
@@ -167,8 +106,8 @@ const BUILD_NAME = "bigint_buffer.node";
 export type Libc = "glibc" | "musl";
 
 /**
- * Detect the C library on Linux. Reads the `ldd` script, which names its libc,
- * and falls back to Alpine's marker file. Returns undefined off Linux.
+ * Prefer the running process's loader over filesystem distribution markers.
+ * When libc cannot be identified, only untagged prebuilds are candidates.
  * @internal
  */
 export const detectLibc = (
@@ -183,12 +122,17 @@ export const detectLibc = (
   exists: (file: string) => boolean = (file) => fs?.existsSync(file) ?? false,
 ): Libc | undefined => {
   if (platform !== "linux") return undefined;
+  const maps = readText("/proc/self/maps");
+  if (maps !== undefined) {
+    if (/\/(?:ld-musl-|libc\.musl-)/.test(maps)) return "musl";
+    if (/\/(?:ld-linux[^\s/]*\.so(?:\.\d+)?|libc\.so\.6)(?:\s|$)/.test(maps)) return "glibc";
+  }
   const ldd = readText("/usr/bin/ldd");
   if (ldd !== undefined) {
     if (ldd.includes("musl")) return "musl";
     if (/GNU C Library|GLIBC|glibc/.test(ldd)) return "glibc";
   }
-  return exists("/etc/alpine-release") ? "musl" : "glibc";
+  return exists("/etc/alpine-release") ? "musl" : undefined;
 };
 
 /**
@@ -330,15 +274,15 @@ export function loadNative(): ConverterInterface | undefined {
 
   let lastError: unknown;
   for (const root of candidateRoots()) {
-    const binary = resolveNativeBinary(root);
-    if (!binary) continue;
-    try {
-      return loadBinary(binary);
-    } catch (err) {
-      // A binary that exists but cannot load (wrong ABI/libc, corrupt file):
-      // remember the error and keep looking in the remaining roots.
-      debug("failed to load", binary, err instanceof Error ? err.message : err);
-      lastError = err;
+    for (const binary of nativeBinaryCandidates(root)) {
+      debug("checking for native at", binary);
+      if (!fs.existsSync(binary)) continue;
+      try {
+        return loadBinary(binary);
+      } catch (err) {
+        debug("failed to load", binary, err instanceof Error ? err.message : err);
+        lastError = err;
+      }
     }
   }
   return handleNativeLoadFailure(

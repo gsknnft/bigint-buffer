@@ -60,6 +60,10 @@ describe("index utility helpers", () => {
     );
     expect(() => base64ToBigint("")).toThrow("base64ToBigint: input string cannot be empty");
     expect(() => base64ToBigint("**invalid**")).toThrow("base64ToBigint: invalid base64 string format");
+    expect(base64ToBigint("_w")).toBe(255n);
+    for (const malformed of ["A", "AA=A", "AA=", "AAAA=", "=="]) {
+      expect(() => base64ToBigint(malformed)).toThrow("invalid base64");
+    }
   });
 
   it("round-trips through buffer helpers", () => {

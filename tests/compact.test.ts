@@ -111,9 +111,11 @@ describe("SCALE compact", () => {
 
   it("round-trips every big-integer payload length", () => {
     for (let n = 4; n <= 67; n++) {
-      const value = (1n << BigInt(n * 8 - 1)) + 12345n; // top byte non-zero, exactly n bytes
+      const payload = Buffer.from(Array.from({ length: n }, (_, i) => (n * 17 + i * 131) & 0xff));
+      payload[n - 1] |= 0x80;
+      const value = BigInt(`0x${Buffer.from(payload).reverse().toString("hex")}`);
       const encoded = encodeScaleCompact(value);
-      expect(encoded).toHaveLength(1 + n);
+      expect(encoded).toEqual(Buffer.concat([Buffer.of(((n - 4) << 2) | 3), payload]));
       expect(readScaleCompact(encoded)).toEqual({ value, bytesRead: 1 + n });
     }
   });

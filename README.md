@@ -226,18 +226,7 @@ npm run fix            # eslint --fix
 
 ## Benchmarks
 
-32-byte big-endian conversions on Windows x64, Node 24.22.1, Intel Core Ultra 7 155U. Results are in millions of operations per second.
-
-| Implementation | Read | Allocating write | Write into reused buffer |
-|---|---:|---:|---:|
-| `@gsknnft/bigint-buffer` with native addon | 11.86 | 5.94 | 5.94 |
-| `@gsknnft/bigint-buffer` JS fallback | 4.62 | 2.24 | 2.32 |
-| Node Buffer and hex string | 2.64 | 2.58 | — |
-| `bigint-buffer-safe` 1.0.0 | 2.67 | 2.58 | — |
-
-The runner checks that every operation produces identical bytes or values before timing it. The hex and `bigint-buffer-safe` rows are from the native-enabled run. These figures describe this workload on one machine. The native path led both operations here, while the JS fallback's allocating writes were slower than the hex-string baseline.
-
-Run `npm run benchmark -- --comparison` for the local package and hex baseline. To include `bigint-buffer-safe`, append the path to the source file from the pinned revision below. Run once with `BIGINT_BUFFER_REQUIRE_NATIVE=1` and once with `BIGINT_BUFFER_DISABLE_NATIVE=1`. [Benchmark source](bench/index.bench.ts) · [Pinned bigint-buffer-safe source](https://github.com/LoserLab/bigint-buffer-safe/blob/f8b856ee1f865ab9524d5401c434a7db3f1137be/src/index.ts)
+On Node 24.22.1 and Windows x64, the 2.4.0 candidate read 32-byte big-endian values at 10.25 million operations/s with native acceleration and 3.60 million/s through `/js`. The Buffer-plus-hex baseline reached 2.52 million/s. For allocating writes at the same width, the three paths reached 7.71, 2.09, and 3.74 million/s respectively. [Benchmark results and reproduction steps](benchmark.md)
 
 ## Security
 

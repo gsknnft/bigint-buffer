@@ -51,10 +51,18 @@ describe("libc detection", () => {
     expect(detectLibc("linux", files({ "/usr/bin/ldd": "# ldd for the GNU C Library" }), none)).toBe("glibc");
   });
 
-  it("falls back to the Alpine marker, then glibc", () => {
+  it("uses the running libc before distribution markers and leaves unknown libc untagged", () => {
+    expect(detectLibc("linux", files({
+      "/proc/self/maps": "7fa000 r-xp 0 08:01 123 /lib/ld-musl-aarch64.so.1\n",
+      "/usr/bin/ldd": "# ldd for the GNU C Library",
+    }), none)).toBe("musl");
+    expect(detectLibc("linux", files({
+      "/proc/self/maps": "7fb000 r-xp 0 08:01 124 /lib64/ld-linux-x86-64.so.2\n",
+      "/usr/bin/ldd": "# musl",
+    }), none)).toBe("glibc");
     expect(detectLibc("linux", files({}), (f) => f === "/etc/alpine-release")).toBe("musl");
-    expect(detectLibc("linux", files({}), none)).toBe("glibc");
-    expect(detectLibc("linux", files({ "/usr/bin/ldd": "unrecognised" }), none)).toBe("glibc");
+    expect(detectLibc("linux", files({}), none)).toBeUndefined();
+    expect(detectLibc("linux", files({ "/usr/bin/ldd": "unrecognised" }), none)).toBeUndefined();
   });
 });
 

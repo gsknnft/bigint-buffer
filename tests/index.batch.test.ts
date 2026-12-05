@@ -116,4 +116,23 @@ describe.each([0, 1])("fixed-stride batches (lib %i)", (index) => {
     expect(() => toBufferBEBatch(null as never, 2)).toThrow(TypeError);
     expect(() => toBufferBEBatch([0n, 0n], 2 ** 28)).toThrow(/exceeds maximum/);
   });
+
+  it("writes the values it validated and checks capacity before reading values", () => {
+    const { toBufferBEBatchInto, toBufferBEBatch } = lib();
+    const target = Buffer.alloc(2, 0xaa);
+    let reads = 0;
+    const values = { length: 2, 0: 1n, get 1() { return ++reads === 1 ? 2n : 256n; } };
+    expect(toBufferBEBatchInto(values, target, { width: 1 })).toBe(2);
+    expect(target.toString("hex")).toBe("0102");
+    expect(reads).toBe(1);
+
+    const tooMany = {
+      length: 3,
+      get 0() { throw new Error("must check capacity before reading"); },
+    } as ArrayLike<bigint>;
+    expect(() => toBufferBEBatchInto(tooMany, target, { width: 1 })).toThrow(/exceed length/);
+    expect(() => toBufferBEBatch(tooMany, 2 ** 28)).toThrow(/exceeds maximum/);
+    expect(() => toBufferBEBatch({ length: -1 }, 1)).toThrow(TypeError);
+    expect(target.toString("hex")).toBe("0102");
+  });
 });

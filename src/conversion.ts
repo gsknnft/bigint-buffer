@@ -1,4 +1,5 @@
 import { Buffer } from "buffer";
+import { normalizeBase64 } from "./base64.js";
 import { ConverterInterface, IS_BROWSER, loadNative } from "./converter.js";
 import { bigintToHex, hexToBigint, parseHex } from "./hex.js";
 export { bigintToHex, hexToBigint, parseHex } from "./hex.js";
@@ -490,15 +491,9 @@ export function base64ToBigint(a: string): bigint {
   if (!a || a.trim() === "") {
     return 0n;
   }
-  const cleaned = a.trim();
-  if (!/^[A-Za-z0-9+/=_-]*$/.test(cleaned)) {
+  const base64 = normalizeBase64(a.trim());
+  if (base64 === undefined) {
     throw new RangeError("invalid base64");
-  }
-  // Implementation now uses Buffer, see above
-  let base64 = cleaned.replace(/-/g, "+").replace(/_/g, "/");
-  // Pad base64 string if necessary
-  while (base64.length % 4 !== 0) {
-    base64 += "=";
   }
   const buf = Buffer.from(base64, "base64");
   return bufToBigint(buf);

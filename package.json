@@ -53,7 +53,7 @@
     "benchmark": "tsx bench/index.bench.ts",
     "typedoc": "typedoc --out docs src/index.ts src/conversion.ts --excludePrivate --excludeProtected --exclude '**/*+(spec|test|bench).ts'",
     "sync:native": "tsx ./scripts/sync-native.ts",
-    "declare": "node -e \"require('node:fs').rmSync('dist/types',{recursive:true,force:true})\" && tsc -p tsconfig.declarations.json --declaration --emitDeclarationOnly --outDir dist/types && tsx ./scripts/copy-dts.ts",
+    "declare": "tsc -p tsconfig.declarations.json --declaration --emitDeclarationOnly --outDir dist",
     "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && vite build --mode js && npm run declare && npm run sync:native",
     "rebuild": "node-gyp rebuild && npm run build",
     "prebuilds": "prebuildify --napi --strip",
@@ -85,9 +85,9 @@
   "devDependencies": {
     "@types/bn.js": "^5.2.0",
     "@types/node": "^24.10.1",
-    "@vitest/browser": "^4.1.7",
-    "@vitest/browser-playwright": "^4.1.7",
-    "@vitest/coverage-v8": "^4.1.7",
+    "@vitest/browser": "^4.1.12",
+    "@vitest/browser-playwright": "^4.1.12",
+    "@vitest/coverage-v8": "^4.1.12",
     "bn.js": "^5.2.2",
     "buffer": "^6.0.3",
     "eslint": "^9.39.1",
@@ -100,7 +100,15 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.59.4",
     "vite": "^7.0.0",
-    "vitest": "^4.1.7"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "typedoc": {
+      "minimatch": "11.0.9"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.9"
+    }
   },
   "engines": {
     "node": ">=22.12.0",

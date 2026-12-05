@@ -1,12 +1,11 @@
 import { Buffer } from "buffer";
+import { toByteBuffer, type ByteInput } from "./bytes.js";
 
 /**
  * LEB128 variable-length integers, as used by WebAssembly, DWARF, and
  * protobuf-style varints. This is NOT Bitcoin CompactSize or SCALE compact
  * encoding; those formats are incompatible.
  */
-
-type ByteInput = Buffer | Uint8Array | ArrayBuffer;
 
 export interface LEB128ReadOptions {
   /**
@@ -34,9 +33,6 @@ const DEFAULT_MAX_BITS = 64;
 const MAX_BITS_LIMIT = 1 << 20;
 // Seven groups (49 bits) accumulate exactly in a double.
 const NUMBER_GROUPS = 7;
-
-const toBytes = (input: ByteInput): Uint8Array =>
-  input instanceof Uint8Array ? input : new Uint8Array(input);
 
 const resolveMaxBits = (maxBits: number | undefined, fn: string): number => {
   const bits = maxBits ?? DEFAULT_MAX_BITS;
@@ -100,7 +96,7 @@ export function readULEB128(
 ): LEB128ReadResult {
   const fn = "readULEB128";
   const maxBits = resolveMaxBits(options.maxBits, fn);
-  const { raw, bytesRead, last } = readGroups(toBytes(input), offset, maxBits, fn);
+  const { raw, bytesRead, last } = readGroups(toByteBuffer(input, fn), offset, maxBits, fn);
   if (!options.allowNonCanonical && bytesRead > 1 && last === 0) {
     throw new RangeError(`${fn}: non-canonical encoding (redundant trailing zero group)`);
   }
@@ -118,7 +114,7 @@ export function readSLEB128(
 ): LEB128ReadResult {
   const fn = "readSLEB128";
   const maxBits = resolveMaxBits(options.maxBits, fn);
-  const { raw, bytesRead, last, previous } = readGroups(toBytes(input), offset, maxBits, fn);
+  const { raw, bytesRead, last, previous } = readGroups(toByteBuffer(input, fn), offset, maxBits, fn);
   if (
     !options.allowNonCanonical &&
     bytesRead > 1 &&
@@ -171,27 +167,28 @@ const assertRoom = (
  */
 export function writeULEB128Into(
   value: bigint,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   const fn = "writeULEB128Into";
   const length = uleb128ByteLength(value);
-  assertRoom(target, offset, length, fn);
+  const bytes = toByteBuffer(target, fn);
+  assertRoom(bytes, offset, length, fn);
   if (value <= BigInt(Number.MAX_SAFE_INTEGER)) {
     let n = Number(value);
     for (let i = 0; i < length - 1; i++) {
-      target[offset + i] = (n % 128) | 0x80;
+      bytes[offset + i] = (n % 128) | 0x80;
       n = Math.floor(n / 128);
     }
-    target[offset + length - 1] = n;
+    bytes[offset + length - 1] = n;
     return length;
   }
   let rest = value;
   for (let i = 0; i < length - 1; i++) {
-    target[offset + i] = Number(rest & 0x7fn) | 0x80;
+    bytes[offset + i] = Number(rest & 0x7fn) | 0x80;
     rest >>= 7n;
   }
-  target[offset + length - 1] = Number(rest);
+  bytes[offset + length - 1] = Number(rest);
   return length;
 }
 
@@ -201,18 +198,19 @@ export function writeULEB128Into(
  */
 export function writeSLEB128Into(
   value: bigint,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   const fn = "writeSLEB128Into";
   const length = sleb128ByteLength(value);
-  assertRoom(target, offset, length, fn);
+  const bytes = toByteBuffer(target, fn);
+  assertRoom(bytes, offset, length, fn);
   let rest = value;
   for (let i = 0; i < length - 1; i++) {
-    target[offset + i] = Number(rest & 0x7fn) | 0x80;
+    bytes[offset + i] = Number(rest & 0x7fn) | 0x80;
     rest >>= 7n; // arithmetic shift keeps the sign
   }
-  target[offset + length - 1] = Number(rest & 0x7fn);
+  bytes[offset + length - 1] = Number(rest & 0x7fn);
   return length;
 }
 

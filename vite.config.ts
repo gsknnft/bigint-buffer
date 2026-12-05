@@ -21,13 +21,14 @@ export default defineConfig(({ mode }) => {
   const jsOnly = mode === "js";
   const alias = [];
   if (browser) alias.push({ find: /^buffer$/, replacement: require.resolve("buffer/") });
-  if (jsOnly) {
+  if (jsOnly || browser) {
     alias.push({
       find: /^\.\/converter\.js$/,
       replacement: path.resolve(__dirname, "src/native-disabled.ts"),
     });
   }
   return {
+    define: { __BIGINT_BUFFER_BROWSER__: JSON.stringify(browser) },
     resolve: { alias },
     build: {
       license: browser ? { fileName: "THIRD_PARTY_LICENSES.md" } : false,
@@ -37,7 +38,7 @@ export default defineConfig(({ mode }) => {
           : {
               index: path.resolve(__dirname, "src/index.ts"),
               conversion: path.resolve(__dirname, "src/conversion.ts"),
-              converter: path.resolve(__dirname, "src/converter.ts"),
+              ...(!browser && { converter: path.resolve(__dirname, "src/converter.ts") }),
             },
         formats: ["es"],
         fileName: (_format, entryName) => `${entryName}.js`,

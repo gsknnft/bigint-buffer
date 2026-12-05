@@ -1,4 +1,5 @@
 import { Buffer } from "buffer";
+import { normalizeBase64 } from "./base64.js";
 // Export robust Buffer/BigInt methods at top level
 export {
   FIXED_POINT_DECIMALS,
@@ -43,6 +44,7 @@ import {
 } from "./converter.js";
 
 import { assertUnsignedBigInt, toByteBuffer, type ByteInput } from "./bytes.js";
+export type { ByteInput } from "./bytes.js";
 
 type ReadUint64 = (buf: Buffer, offset: number) => bigint;
 type WriteUint64 = (buf: Buffer, offset: number, value: bigint) => void;
@@ -305,7 +307,7 @@ function writeInto(
 ): number {
   assertWidth(width, fnName);
   assertUnsignedBigInt(num, fnName);
-  if (!Number.isInteger(offset) || offset < 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError(`${fnName}: offset must be a non-negative integer`);
   }
   const bytes = toByteBuffer(target, fnName);
@@ -474,10 +476,10 @@ function resolveBatchLayout(
   const { width, offset = 0, stride = width } = options;
   assertWidth(width, fn);
   if (width === 0) throw new RangeError(`${fn}: width must be at least 1`);
-  if (!Number.isInteger(offset) || offset < 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError(`${fn}: offset must be a non-negative integer`);
   }
-  if (!Number.isInteger(stride) || stride < width) {
+  if (!Number.isSafeInteger(stride) || stride < width) {
     throw new RangeError(`${fn}: stride must be an integer no smaller than width`);
   }
   if (offset > available) {
@@ -485,7 +487,7 @@ function resolveBatchLayout(
   }
   const fit = available - offset < width ? 0 : Math.floor((available - offset - width) / stride) + 1;
   const records = count ?? options.count ?? fit;
-  if (!Number.isInteger(records) || records < 0) {
+  if (!Number.isSafeInteger(records) || records < 0) {
     throw new RangeError(`${fn}: count must be a non-negative integer`);
   }
   if (records > fit) {
@@ -520,12 +522,18 @@ function readBatch(input: ByteInput, options: BatchReadOptions, bigEndian: boole
   return out;
 }
 
-function assertBatchValues(values: ArrayLike<bigint>, width: number, fn: string): void {
-  if (values === null || typeof values !== "object" || !Number.isInteger(values.length)) {
+function batchValueCount(values: ArrayLike<bigint>, fn: string): number {
+  const count = values?.length;
+  if (values === null || typeof values !== "object" || !Number.isSafeInteger(count) || count < 0) {
     throw new TypeError(`${fn}: values must be an array of bigints`);
   }
+  return count;
+}
+
+function checkedBatchValues(values: ArrayLike<bigint>, { count, width }: BatchLayout, fn: string): bigint[] {
+  const checked = new Array<bigint>(count);
   const bits = BigInt(width * 8);
-  for (let i = 0; i < values.length; i++) {
+  for (let i = 0; i < count; i++) {
     const value = values[i];
     if (typeof value !== "bigint") {
       throw new TypeError(`${fn}: values[${i}] is not a bigint`);
@@ -534,11 +542,13 @@ function assertBatchValues(values: ArrayLike<bigint>, width: number, fn: string)
     if (value < 0n || value >> bits !== 0n) {
       throw new RangeError(`${fn}: values[${i}] does not fit in ${width} unsigned bytes`);
     }
+    checked[i] = value;
   }
+  return checked;
 }
 
 function writeBatch(
-  values: ArrayLike<bigint>,
+  values: bigint[],
   target: Buffer,
   layout: BatchLayout,
   bigEndian: boolean,
@@ -565,21 +575,27 @@ function writeBatchInto(
   fn: string,
 ): number {
   const buf = toBufferInput(target);
-  assertBatchValues(values, options?.width, fn);
-  const layout = resolveBatchLayout(fn, buf.length, options, values.length);
-  return writeBatch(values, buf, layout, bigEndian);
+  const available = buf.length;
+  const layout = resolveBatchLayout(fn, available, options, batchValueCount(values, fn));
+  const checked = checkedBatchValues(values, layout, fn);
+  if (buf.length !== available) {
+    throw new RangeError(`${fn}: target length changed during validation`);
+  }
+  return writeBatch(checked, buf, layout, bigEndian);
 }
 
 function writeBatchAlloc(values: ArrayLike<bigint>, width: number, bigEndian: boolean, fn: string): Buffer {
   assertWidth(width, fn);
   if (width === 0) throw new RangeError(`${fn}: width must be at least 1`);
-  assertBatchValues(values, width, fn);
-  const total = values.length * width;
+  const count = batchValueCount(values, fn);
+  const total = count * width;
   if (total > MAX_WIDTH) {
     throw new RangeError(`${fn}: output of ${total} bytes exceeds maximum ${MAX_WIDTH}`);
   }
+  const layout = { width, offset: 0, stride: width, count };
+  const checked = checkedBatchValues(values, layout, fn);
   const out = Buffer.allocUnsafe(total);
-  writeBatch(values, out, { width, offset: 0, stride: width, count: values.length }, bigEndian);
+  writeBatch(checked, out, layout, bigEndian);
   return out;
 }
 
@@ -734,14 +750,9 @@ export function base64ToBigint(base64: string): bigint {
   if (!base64?.trim()) {
     throw new Error("base64ToBigint: input string cannot be empty");
   }
-  // Accept both standard and URL-safe base64 variants.
-  const cleaned = base64.trim();
-  if (!/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) {
+  const normalized = normalizeBase64(base64.trim());
+  if (normalized === undefined) {
     throw new Error("base64ToBigint: invalid base64 string format");
-  }
-  let normalized = cleaned.replace(/-/g, "+").replace(/_/g, "/");
-  while (normalized.length % 4 !== 0) {
-    normalized += "=";
   }
   const buf = Buffer.from(normalized, "base64");
   return bufToBigint(buf);

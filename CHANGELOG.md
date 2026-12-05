@@ -15,6 +15,25 @@ All notable changes to this project are documented in this file.
   - `readScaleCompact`, `writeScaleCompactInto`, `encodeScaleCompact` and `scaleCompactByteLength`, with the same return shapes.
   - Supports all four modes, up to 2^536 − 1: 67 payload bytes plus the prefix byte.
 - Both readers reject non-canonical (longer than necessary) and truncated encodings. Both writers write nothing when the target is too small. Tests cover every mode boundary and the published SCALE reference vectors.
+- `ByteInput` is now exported. It is the input type accepted by all readers and `*Into` writers: `Uint8Array` (including `Buffer`), `Uint8ClampedArray`, `Int8Array`, `DataView`, `ArrayBuffer`, and `SharedArrayBuffer`.
+
+### Fixed
+- **TypeScript declarations were missing from the published tarball.** Declarations now build straight into `dist/`, and the packed-install check compiles a TypeScript consumer against them.
+- **Malformed Base64 decoded to a wrong number instead of throwing.** `base64ToBigint` used to pass such input to `Buffer`, which silently stops at the first bad character. It now rejects:
+  - misplaced or extra `=` padding, such as `"QQ="`; `"QQ"` and `"QQ=="` are still accepted
+  - a length that leaves a single dangling character
+  - characters outside the standard and URL-safe alphabets
+
+  Correct input, with or without padding, decodes as before.
+- **LEB128 readers and writers coerced unsupported inputs.** They now accept the same byte inputs as every other function and throw `TypeError` for anything else.
+- **A detached buffer could decode as `0n`.** Detached inputs are now told apart from empty ones and throw.
+- **Batch writers re-read `values` after validating them,** so an array with getters could change a value between the check and the write. They now validate a snapshot and write that.
+- Offsets, strides, and counts must be safe integers.
+
+### Changed
+- **Browser bundles no longer contain the native loader.** They now use the same stub as `/js`.
+- **The default native lookup is narrower.** It now covers only this package's own install directory and Electron's `app.asar.unpacked` copy. The loader no longer guesses parent directories of the bundle. If a bundler relocates or inlines the package, set `BIGINT_BUFFER_NATIVE_PATH`, or it uses the JS fallback.
+- **Linux libc detection** reads the running process's loader from `/proc/self/maps` first, then the `ldd` script, then Alpine's marker file. If libc cannot be identified, only an untagged prebuild is considered, instead of assuming glibc.
 
 ## [2.3.1] - 2026-12-04
 

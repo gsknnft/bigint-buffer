@@ -37,6 +37,9 @@ The conversion helpers operate on arbitrary-precision `BigInt` values. Inputs of
 
 - `toBufferBE(n, width)` and `toBufferLE(n, width)` enforce a `width` ceiling of 2^28 bytes (256 MiB). Calls above that throw `RangeError`. The same ceiling applies to `toBufferBEInto`/`toBufferLEInto`.
 - `bigintToBuf(n)`, `bigintToHex(n)`, `bigintToBase64(n)`, `base64ToBigint(s)`, `hexToBigint(s)`, and `textToBigint(s)` do not bound their inputs. If you accept these inputs from untrusted sources, enforce your own size limits on the source string / bigint before calling.
+- CompactSize consumes at most 9 bytes and SCALE compact at most 68. Both reject truncated and noncanonical encodings. A protocol's limit for a decoded count or length belongs at the call site, before using it to allocate or loop.
+- LEB128 reads default to 64 bits. Set `maxBits` to the field width from your protocol. Use a bounded record count for batch reads, which allocate an array of decoded values. Batch writes validate and retain the values before touching the target.
+- Byte views share storage with the caller. Synchronize access to shared memory across workers for the duration of a conversion. Detached backing stores are rejected.
 
 ## Native Addon Hardening
 
@@ -55,7 +58,7 @@ Native and JavaScript conversions are optimized for throughput. Their execution 
 
 ## Release Verification
 
-The release workflow requires [npm provenance](https://docs.npmjs.com/generating-provenance-statements). Check the specific published version with `npm view @gsknnft/bigint-buffer@<version> dist.attestations --json`.
+The release workflow requires [npm provenance](https://docs.npmjs.com/generating-provenance-statements). It checks that the tag matches the package version and tests the exact tarball that it publishes. Check the specific published version with `npm view @gsknnft/bigint-buffer@<version> dist.attestations --json`.
 
 ## Verification Guidance
 

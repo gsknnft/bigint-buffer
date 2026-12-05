@@ -1,6 +1,4 @@
-// Build-time replacement for ./converter.ts in the `@gsknnft/bigint-buffer/js`
-// entry. It keeps the native loader and every
-// `require`/`dlopen` path out of that bundle entirely.
+// Build-time replacement for the native loader in browser and /js bundles.
 import type { Buffer } from "buffer";
 
 export interface ConverterInterface {
@@ -8,7 +6,8 @@ export interface ConverterInterface {
   fromBigInt: (num: bigint, buf: Buffer, bigEndian?: boolean) => Buffer;
 }
 
-export const IS_BROWSER = false;
+declare const __BIGINT_BUFFER_BROWSER__: boolean;
+export const IS_BROWSER = __BIGINT_BUFFER_BROWSER__;
 
 export function loadNative(): ConverterInterface | undefined {
   return undefined;

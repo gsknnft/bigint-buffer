@@ -102,10 +102,12 @@ describe.skipIf(process.env.BIGINT_BUFFER_DISABLE_NATIVE === "1")("native and JS
   it("rejects detached backing stores before reaching either implementation", () => {
     const backing = new ArrayBuffer(16);
     const view = new Uint8Array(backing, 4, 8);
+    const bufferView = Buffer.from(backing, 4, 8);
     structuredClone(backing, { transfer: [backing] });
 
     for (const lib of [native, js]) {
       expect(() => lib.toBigIntBE(view)).toThrow(TypeError);
+      expect(() => lib.toBigIntBE(bufferView)).toThrow(TypeError);
       expect(() => lib.toBigIntLE(backing)).toThrow(TypeError);
       expect(() => lib.toU64BE(view)).toThrow(TypeError);
       expect(() => lib.toBufferBEInto(1n, 8, view, 0)).toThrow(TypeError);

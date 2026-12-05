@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { constants, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 
 const npm = process.env.npm_execpath;
+const require = createRequire(import.meta.url);
 assert.ok(npm, "Run this check with npm run test:package");
 const verifyNative = process.env.TEST_PACKAGE_NATIVE === "1";
 const releaseTarball = process.argv[2];
@@ -56,6 +58,10 @@ try {
 
   const installed = join(scratch, "node_modules", "@gsknnft", "bigint-buffer");
   const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
+  assert.equal(manifest.version, pack.version);
+  if (process.env.GITHUB_REF?.startsWith("refs/tags/v")) {
+    assert.equal(process.env.GITHUB_REF, `refs/tags/v${manifest.version}`, "Release tag and package version differ");
+  }
   assert.equal(manifest.gypfile, false);
   for (const hook of ["preinstall", "install", "postinstall"]) {
     assert.equal(manifest.scripts?.[hook], undefined, `Unexpected ${hook} hook`);
@@ -80,6 +86,12 @@ try {
       if (conversion.toBigIntBE(Buffer.from([1, 2])) !== 258n) {
         throw new Error("Packed conversion API failed");
       }
+      const compactSize = lib.readCompactSize(Buffer.from("ffffffffffffffffff", "hex"));
+      const scale = lib.readScaleCompact(Buffer.from("0300000040", "hex"));
+      if (compactSize.value !== (1n << 64n) - 1n || compactSize.bytesRead !== 9 ||
+          scale.value !== (1n << 30n) || scale.bytesRead !== 5) {
+        throw new Error("Packed compact codec API failed");
+      }
     `], {
       cwd: scratch,
       env: { ...process.env, BIGINT_BUFFER_DISABLE_NATIVE: "1" },
@@ -92,6 +104,10 @@ try {
   const jsEntry = readFileSync(join(installed, "dist", "js.js"), "utf8");
   for (const needle of ["bindings", "node-gyp-build", "createRequire", "dlopen", "getBuiltinModule", ".node\""]) {
     assert.ok(!jsEntry.includes(needle), `dist/js.js references ${needle}`);
+  }
+  for (const { path } of pack.files.filter(({ path }) => path.startsWith("dist/browser/") && path.endsWith(".js"))) {
+    const entry = readFileSync(join(installed, path), "utf8");
+    assert.doesNotMatch(entry, /getBuiltinModule|BIGINT_BUFFER_NATIVE_PATH|node-gyp-build|dlopen/, path);
   }
   for (const [format, load] of [
     ["module", `import * as js from "@gsknnft/bigint-buffer/js";`],
@@ -107,11 +123,30 @@ try {
       if (js.readULEB128(js.encodeULEB128(624485n)).value !== 624485n) {
         throw new Error("Packed /js LEB128 failed");
       }
+      if (js.readCompactSize(js.encodeCompactSize(65536n)).value !== 65536n ||
+          js.readScaleCompact(js.encodeScaleCompact(1n << 128n)).value !== (1n << 128n)) {
+        throw new Error("Packed /js compact codecs failed");
+      }
     `], {
       cwd: scratch,
       env: { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1", BIGINT_BUFFER_DISABLE_NATIVE: "0" },
       stdio: "inherit",
     });
+  }
+  writeFileSync(join(scratch, "consumer.mts"), `
+    import { readCompactSize, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
+    import { toBigIntLE } from "@gsknnft/bigint-buffer/conversion";
+    import { encodeScaleCompact } from "@gsknnft/bigint-buffer/js";
+    const input: ByteInput = new DataView(new ArrayBuffer(1));
+    const result: CompactReadResult = readCompactSize(input);
+    toBigIntLE(encodeScaleCompact(result.value));
+  `);
+  const typeRoots = dirname(dirname(require.resolve("@types/node/package.json")));
+  for (const module of ["nodenext", "preserve"]) {
+    execFileSync(process.execPath, [
+      require.resolve("typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2022",
+      "--module", module, "--types", "node", "--typeRoots", typeRoots, "consumer.mts",
+    ], { cwd: scratch, stdio: "inherit" });
   }
   if (verifyNative) {
     const env = { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" };

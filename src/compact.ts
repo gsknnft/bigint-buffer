@@ -17,9 +17,10 @@ export interface CompactReadResult {
 const U16_LIMIT = 0x1_0000n;
 const U32_LIMIT = 0x1_0000_0000n;
 const U64_LIMIT = 1n << 64n;
+const U64_MASK = U64_LIMIT - 1n;
 
 const assertOffset = (offset: number, fn: string): void => {
-  if (!Number.isInteger(offset) || offset < 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError(`${fn}: offset must be a non-negative integer`);
   }
 };
@@ -109,13 +110,18 @@ export function readCompactSize(input: ByteInput, offset: number = 0): CompactRe
  */
 export function writeCompactSizeInto(
   value: bigint,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   const fn = "writeCompactSizeInto";
   const length = compactSizeByteLength(value);
   const buf = toByteBuffer(target, fn);
   assertRoom(buf, offset, length, fn);
+  writeCompactSize(value, buf, offset, length);
+  return length;
+}
+
+function writeCompactSize(value: bigint, buf: Buffer, offset: number, length: number): void {
   switch (length) {
     case 1:
       buf[offset] = Number(value);
@@ -132,13 +138,13 @@ export function writeCompactSizeInto(
       buf[offset] = 0xff;
       buf.writeBigUInt64LE(value, offset + 1);
   }
-  return length;
 }
 
 /** Encode `value` as a CompactSize integer in a new Buffer. */
 export function encodeCompactSize(value: bigint): Buffer {
-  const out = Buffer.allocUnsafe(compactSizeByteLength(value));
-  writeCompactSizeInto(value, out, 0);
+  const length = compactSizeByteLength(value);
+  const out = Buffer.allocUnsafe(length);
+  writeCompactSize(value, out, 0, length);
   return out;
 }
 
@@ -200,10 +206,7 @@ export function readScaleCompact(input: ByteInput, offset: number = 0): CompactR
       if (buf[offset + length] === 0) {
         throw new RangeError(`${fn}: non-canonical encoding (redundant high zero byte)`);
       }
-      let value = 0n;
-      for (let i = offset + length; i > offset; i--) {
-        value = (value << 8n) | BigInt(buf[i]);
-      }
+      const value = readScalePayload(buf, offset + 1, length);
       if (value < SCALE_FOUR_LIMIT) {
         throw new RangeError(`${fn}: non-canonical encoding (${value} fits in four-byte mode)`);
       }
@@ -212,19 +215,37 @@ export function readScaleCompact(input: ByteInput, offset: number = 0): CompactR
   }
 }
 
+function readScalePayload(buf: Buffer, start: number, length: number): bigint {
+  if (length === 8) return buf.readBigUInt64LE(start);
+  let value = 0n;
+  let end = start + length;
+  for (; end - start >= 8; end -= 8) {
+    value = (value << 64n) | buf.readBigUInt64LE(end - 8);
+  }
+  while (end > start) {
+    value = (value << 8n) | BigInt(buf[--end]);
+  }
+  return value;
+}
+
 /**
  * Write the SCALE compact encoding of `value` into `target` at `offset`.
  * Nothing is written if it does not fit. Returns bytes written.
  */
 export function writeScaleCompactInto(
   value: bigint,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   const fn = "writeScaleCompactInto";
   const length = scaleCompactByteLength(value);
   const buf = toByteBuffer(target, fn);
   assertRoom(buf, offset, length, fn);
+  writeScaleCompact(value, buf, offset, length);
+  return length;
+}
+
+function writeScaleCompact(value: bigint, buf: Buffer, offset: number, length: number): void {
   switch (length) {
     case 1:
       buf[offset] = Number(value) << 2;
@@ -240,18 +261,23 @@ export function writeScaleCompactInto(
       const payload = length - 1;
       buf[offset] = ((payload - 4) << 2) | 0b11;
       let rest = value;
-      for (let i = 1; i <= payload; i++) {
+      let i = 1;
+      for (; i + 7 <= payload; i += 8) {
+        buf.writeBigUInt64LE(rest & U64_MASK, offset + i);
+        rest >>= 64n;
+      }
+      for (; i <= payload; i++) {
         buf[offset + i] = Number(rest & 0xffn);
         rest >>= 8n;
       }
     }
   }
-  return length;
 }
 
 /** Encode `value` as a SCALE compact integer in a new Buffer. */
 export function encodeScaleCompact(value: bigint): Buffer {
-  const out = Buffer.allocUnsafe(scaleCompactByteLength(value));
-  writeScaleCompactInto(value, out, 0);
+  const length = scaleCompactByteLength(value);
+  const out = Buffer.allocUnsafe(length);
+  writeScaleCompact(value, out, 0, length);
   return out;
 }

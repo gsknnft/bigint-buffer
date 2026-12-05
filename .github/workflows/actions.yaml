@@ -7,9 +7,7 @@ on:
     branches: [main, dev]
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
+  contents: read
 
 jobs:
 
@@ -20,8 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            node-version: 22.12.0
           - os: ubuntu-latest
             node-version: 26
           - os: ubuntu-latest
@@ -46,21 +42,11 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      - name: Install dependencies (npm ci)
-        id: deps_ci
+      - name: Install locked dependencies
         run: npm ci
-        continue-on-error: true
-
-      - name: Fallback dependency install (npm install)
-        if: steps.deps_ci.outcome == 'failure'
-        run: npm install
 
       - name: Build
         run: npm run build
-
-      - name: Check packed install on the minimum Node version
-        if: matrix.node-version == '22.12.0'
-        run: npm run test:package
 
       - name: Try native rebuild (optional)
         run: npm run rebuild
@@ -71,6 +57,17 @@ jobs:
 
       - name: Run Node tests
         run: npm run test:node
+
+      # The development toolchain can require a newer Node than consumers.
+      - name: Setup minimum supported Node for the packed install
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+
+      - name: Check packed install on the minimum Node version
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 24
+        run: npm run test:package
 
   browser-test:
     name: Browser tests (Chromium, Firefox, and WebKit)
@@ -86,14 +83,8 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies (npm ci)
-        id: browser_deps_ci
+      - name: Install locked dependencies
         run: npm ci
-        continue-on-error: true
-
-      - name: Fallback dependency install (npm install)
-        if: steps.browser_deps_ci.outcome == 'failure'
-        run: npm install
 
       - name: Build
         run: npm run build
