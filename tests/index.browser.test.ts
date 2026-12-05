@@ -55,6 +55,18 @@ describe("browser smoke test", async () => {
     expect(conversion.toBigIntBE(bytes)).toBe(65279n);
   });
 
+  it("sign-extends sparse negative values on the browser word path", () => {
+    const width = 4096;
+    const bigEndian = mod.toSignedBufferBE(-257n, width);
+    const littleEndian = mod.toSignedBufferLE(-257n, width);
+    expect(bigEndian[0]).toBe(0xff);
+    expect(bigEndian[width - 2]).toBe(0xfe);
+    expect(littleEndian[1]).toBe(0xfe);
+    expect(littleEndian[width - 1]).toBe(0xff);
+    expect(mod.toSignedBigIntBE(bigEndian)).toBe(-257n);
+    expect(mod.toSignedBigIntLE(littleEndian)).toBe(-257n);
+  });
+
   it("width safety ceiling is enforced in the browser too", () => {
     const target = new Uint8Array(8);
     expect(() => mod.toBufferBEInto(0n, (1 << 28) + 1, target, 0)).toThrow(

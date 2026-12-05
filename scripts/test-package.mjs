@@ -67,6 +67,7 @@ try {
     assert.equal(manifest.scripts?.[hook], undefined, `Unexpected ${hook} hook`);
   }
   assert.deepEqual(manifest.dependencies ?? {}, {});
+  assert.deepEqual(manifest.optionalDependencies ?? {}, {});
 
   // Each entry must resolve to its own format: ESM files for import, the
   // CommonJS build for require, so require() never goes through require(esm).
@@ -155,20 +156,24 @@ try {
     });
   }
   writeFileSync(join(scratch, "consumer.mts"), `
-    import { readCompactSize, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
+    import { readCompactSize, toBufferBEInto, toBufferLEBatchInto, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
     import { toBigIntLE } from "@gsknnft/bigint-buffer/conversion";
     import { encodeScaleCompact } from "@gsknnft/bigint-buffer/js";
     const input: ByteInput = new DataView(new ArrayBuffer(1));
     const result: CompactReadResult = readCompactSize(input);
+    toBufferBEInto(result.value, 1, input);
+    toBufferLEBatchInto([result.value], input, { width: 1 });
     toBigIntLE(encodeScaleCompact(result.value));
   `);
   // A CommonJS consumer gets the .d.cts declarations through the require
   // condition, or through "types" under the legacy node10 resolution.
   const cjsConsumer = `
-    import { readCompactSize, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
+    import { readCompactSize, toBufferLEInto, toBufferBEBatchInto, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
     import { toBigIntLE } from "@gsknnft/bigint-buffer/conversion";
     const input: ByteInput = new DataView(new ArrayBuffer(1));
     const result: CompactReadResult = readCompactSize(input);
+    toBufferLEInto(result.value, 1, input);
+    toBufferBEBatchInto([result.value], input, { width: 1 });
     toBigIntLE(Buffer.from([Number(result.value)]));
   `;
   writeFileSync(join(scratch, "consumer.cts"), cjsConsumer);

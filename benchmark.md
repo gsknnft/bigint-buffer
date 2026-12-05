@@ -1,5 +1,31 @@
 ﻿# Benchmark Snapshot
 
+## 2.5.0 write audit
+
+December 5, 2026, Node 24.22.1 on Windows x64, Intel Core Ultra 7 155U. The benchmark checks output bytes before timing and reports medians from five samples of at least 70 ms per implementation, alternating sample order. Baseline is the original 2.5.0 candidate at `02845b4`. Throughput is in millions of operations per second.
+
+| `/js` workload | Baseline | Audited |
+|---|---:|---:|
+| 8-byte BE, allocating | 8.340 | 8.120 |
+| 16-byte BE, allocating | 4.903 | 5.027 |
+| 32-byte BE, allocating | 4.038 | 3.846 |
+| 64-byte BE, allocating | 2.897 | 2.733 |
+| 64-byte LE, reused buffer | 1.739 | 2.428 |
+| 256-byte BE, allocating | 1.343 | 1.266 |
+| 1 Mibit value truncated to a 32-byte BE result | 0.003 | 3.378 |
+| Small positive value, padded to 4 KiB BE | 0.155 | 0.462 |
+| Small negative value, sign-extended to 4 KiB BE | 0.096 | 0.389 |
+
+Common allocating writes ranged from 6% slower to 3% faster on this machine. Reused writes avoid an extra Buffer view in JavaScript, and the largest gains come from avoiding width-sized temporary values and formatting only the bits that reach the output. These measurements are for Node.
+
+```bash
+git worktree add --detach ../bigint-buffer-250-baseline 02845b4
+npm --prefix ../bigint-buffer-250-baseline ci --ignore-scripts
+npm --prefix ../bigint-buffer-250-baseline run build
+npm run build
+node bench/write.bench.mjs ../bigint-buffer-250-baseline/dist/js.js
+```
+
 ## 2.4.0 release candidate
 
 Measured on December 4, 2026, with Node 24.22.1 on Windows x64 and an Intel Core Ultra 7 155U. The runner checks results against fixture bytes or a reference before timing. It reports the median and range of five samples of at least 80 ms, alternating the order between samples. These are steady-state measurements on one machine.

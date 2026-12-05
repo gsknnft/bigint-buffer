@@ -166,7 +166,7 @@ Set `BIGINT_BUFFER_DISABLE_NATIVE=1` before importing either entry point to forc
 
 ## Pure-JS entry (`/js`)
 
-`@gsknnft/bigint-buffer/js` exports the same API as the root without any native loading code. Its file contains no `require` or `dlopen` reference and no native loader code, and `isNative` is always `false`. Use it when you want an auditable, dependency-free import, for strict bundlers, serverless functions, and edge runtimes.
+`@gsknnft/bigint-buffer/js` exports the same API as the root without native loading code. Both formats use the built-in Buffer module on Node, and `isNative` is always `false`. Browser bundlers get the browser build with its bundled Buffer polyfill.
 
 It also works as a drop-in replacement for `bigint-buffer@1.x`:
 
@@ -236,6 +236,8 @@ npm run fix            # eslint --fix
 - Zero npm dependencies (required or optional). The native loader is built in.
 
 ## Benchmarks
+
+The 2.5.0 audit measured wide writes against commit `02845b4`, the original 2.5.0 candidate. On Windows x64, a 64-byte little-endian write into reused storage rose from 1.74 to 2.43 million writes/s. Writing a small negative value into 4 KiB rose from 0.096 to 0.389 million writes/s. [2.5.0 results and reproduction steps](benchmark.md#250-write-audit)
 
 On Node 24.22.1 and Windows x64, the 2.4.0 candidate read 32-byte big-endian values at 10.25 million operations/s with native acceleration and 3.60 million/s through `/js`. The Buffer-plus-hex baseline reached 2.52 million/s. For allocating writes at the same width, the three paths reached 7.71, 2.09, and 3.74 million/s respectively. [Benchmark results and reproduction steps](benchmark.md)
 

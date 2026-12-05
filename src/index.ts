@@ -149,25 +149,59 @@ const readBEAt = (buf: Buffer, start: number, len: number): bigint => {
 
 // From 16 bytes, formatting the value as hex and letting Buffer decode it
 // natively beats shifting a BigInt per word: about 2x at 32 bytes, and the
-// shift loop grows quadratically with width. Keeping the last 2 * width digits
-// truncates overflow to the low bytes, like the word loop. The browser build's
-// Buffer polyfill decodes hex in JS, so it keeps the word loop.
+// shift loop grows quadratically with width. The browser build's Buffer
+// polyfill decodes hex in JS, so it keeps the word loop.
 const HEX_WRITE_MIN_WIDTH = 16;
+const NATIVE_STACK_WIDTH = 256;
+const SMALL_HEX_MAX_WIDTH = 256;
+const SMALL_HEX_VALUE_LIMIT = 1n << BigInt(SMALL_HEX_MAX_WIDTH * 8);
 const useHexWrites = !IS_BROWSER;
 
-const writeHexBE = (num: bigint, target: Buffer, start: number, width: number): void => {
-  const digits = width * 2;
-  let hex = num.toString(16);
-  if (hex.length > digits) hex = hex.slice(hex.length - digits);
-  else if (hex.length < digits) hex = hex.padStart(digits, "0");
-  target.write(hex, start, width, "hex");
+const writeHexAt = (num: bigint, target: Buffer, start: number, width: number, bigEndian: boolean): void => {
+  // Keep the short path for common widths. Bound the amount of hex it may
+  // produce even when a caller supplies a much larger unsigned value.
+  if (width <= SMALL_HEX_MAX_WIDTH && num >= 0n && num < SMALL_HEX_VALUE_LIMIT) {
+    const digits = width * 2;
+    let hex = num.toString(16);
+    if (hex.length > digits) hex = hex.slice(-digits);
+    else if (hex.length < digits) hex = hex.padStart(digits, "0");
+    target.write(hex, start, width, "hex");
+    if (!bigEndian) {
+      if (start === 0 && width === target.length) target.reverse();
+      else target.subarray(start, start + width).reverse();
+    }
+    return;
+  }
+
+  const negative = num < 0n;
+  const bits = BigInt.asUintN(width * 8, negative ? ~num : num);
+  const pad = negative ? 0xff : 0;
+  if (bits === 0n) {
+    target.fill(pad, start, start + width);
+    return;
+  }
+
+  let hex = bits.toString(16);
+  if (hex.length & 1) hex = "0" + hex;
+  const length = hex.length / 2;
+  const payload = bigEndian ? start + width - length : start;
+  const end = payload + length;
+  target.write(hex, payload, length, "hex");
+  if (negative) {
+    for (let i = payload; i < end; i++) target[i] ^= 0xff;
+  }
+  if (bigEndian) {
+    if (payload > start) target.fill(pad, start, payload);
+  } else {
+    if (payload === 0 && end === target.length) target.reverse();
+    else if (length > 1) target.subarray(payload, end).reverse();
+    if (end < start + width) target.fill(pad, end, start + width);
+  }
 };
 
-// The writers take non-negative values; writeSigned converts with asUintN.
 const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
   if (useHexWrites && width >= HEX_WRITE_MIN_WIDTH) {
-    writeHexBE(num, target, start, width);
-    target.subarray(start, start + width).reverse();
+    writeHexAt(num, target, start, width, false);
     return;
   }
   let remaining = num;
@@ -176,6 +210,10 @@ const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): v
 
   const limit = start + width - (width % 8);
   for (; offset < limit; offset += 8) {
+    if (remaining === 0n || remaining === -1n) {
+      target.fill(remaining === 0n ? 0 : 0xff, offset, end);
+      return;
+    }
     write64LE(target, offset, remaining & 0xffffffffffffffffn);
     remaining >>= 64n;
   }
@@ -188,7 +226,7 @@ const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): v
 
 const writeBEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
   if (useHexWrites && width >= HEX_WRITE_MIN_WIDTH) {
-    writeHexBE(num, target, start, width);
+    writeHexAt(num, target, start, width, true);
     return;
   }
   let remaining = num;
@@ -202,6 +240,10 @@ const writeBEAt = (num: bigint, target: Buffer, start: number, width: number): v
   }
 
   for (; offset > start; offset -= 8) {
+    if (remaining === 0n || remaining === -1n) {
+      target.fill(remaining === 0n ? 0 : 0xff, start, offset);
+      return;
+    }
     write64BE(target, offset - 8, remaining & 0xffffffffffffffffn);
     remaining >>= 64n;
   }
@@ -326,7 +368,7 @@ export function toBufferBE(num: bigint, width: number): Buffer {
 function writeInto(
   num: bigint,
   width: number,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number,
   bigEndian: boolean,
   fnName: string,
@@ -344,7 +386,12 @@ function writeInto(
   }
   if (width === 0) return 0;
 
-  converter.fromBigInt(num, bytes.subarray(offset, offset + width), bigEndian);
+  if (isNative) {
+    converter.fromBigInt(num, bytes.subarray(offset, offset + width), bigEndian);
+  } else {
+    const write = bigEndian ? writeBEAt : writeLEAt;
+    write(num, bytes, offset, width);
+  }
   return width;
 }
 
@@ -355,7 +402,7 @@ function writeInto(
 export function toBufferBEInto(
   num: bigint,
   width: number,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   return writeInto(num, width, target, offset, true, "toBufferBEInto");
@@ -368,7 +415,7 @@ export function toBufferBEInto(
 export function toBufferLEInto(
   num: bigint,
   width: number,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   offset: number = 0,
 ): number {
   return writeInto(num, width, target, offset, false, "toBufferLEInto");
@@ -387,9 +434,16 @@ function writeSigned(num: bigint, width: number, bigEndian: boolean): Buffer {
   if (BigInt.asIntN(width * 8, num) !== num) {
     throw new RangeError(`Signed integer does not fit in ${width} bytes`);
   }
-  // Two's complement is the low width * 8 bits, which both writers handle as
-  // a non-negative value.
-  return converter.fromBigInt(BigInt.asUintN(width * 8, num), Buffer.allocUnsafe(width), bigEndian);
+  const target = Buffer.allocUnsafe(width);
+  // Keep native sign conversion within the addon's stack staging capacity.
+  // Wider negative values can sign-extend directly into the output in JS.
+  if (num < 0n) {
+    if (width <= NATIVE_STACK_WIDTH) {
+      return converter.fromBigInt(BigInt.asUintN(width * 8, num), target, bigEndian);
+    }
+    return jsConverter.fromBigInt(num, target, bigEndian);
+  }
+  return converter.fromBigInt(num, target, bigEndian);
 }
 
 /** Read a big-endian two's-complement integer. */
@@ -594,7 +648,7 @@ function writeBatch(
 
 function writeBatchInto(
   values: ArrayLike<bigint>,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   options: BatchWriteOptions,
   bigEndian: boolean,
   fn: string,
@@ -647,7 +701,7 @@ export function toBigIntLEBatch(input: ByteInput, options: BatchReadOptions): bi
  */
 export function toBufferBEBatchInto(
   values: ArrayLike<bigint>,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   options: BatchWriteOptions,
 ): number {
   return writeBatchInto(values, target, options, true, "toBufferBEBatchInto");
@@ -656,7 +710,7 @@ export function toBufferBEBatchInto(
 /** Little-endian counterpart of {@link toBufferBEBatchInto}. */
 export function toBufferLEBatchInto(
   values: ArrayLike<bigint>,
-  target: Buffer | Uint8Array,
+  target: ByteInput,
   options: BatchWriteOptions,
 ): number {
   return writeBatchInto(values, target, options, false, "toBufferLEBatchInto");

@@ -99,4 +99,30 @@ describe("JS writer", () => {
       expect([...target.subarray(i * 40 + width, (i + 1) * 40)]).toEqual(new Array(7).fill(0xcc));
     });
   });
+
+  it("truncates a much larger input before writing and fills only the output window", () => {
+    const width = 4096;
+    const value = (1n << (1n << 20n)) | 0x123n;
+    const bytes = new Uint8Array(width * 2 + 5).fill(0xaa);
+    const data = new DataView(bytes.buffer, 1, bytes.length - 2);
+    expect(js.toBufferBEInto(value, width, data, 1)).toBe(width);
+    expect(js.toBufferLEInto(value, width, data, width + 1)).toBe(width);
+    expect(Buffer.from(bytes.subarray(2, width + 2))).toEqual(referenceBE(0x123n, width));
+    expect(Buffer.from(bytes.subarray(width + 2, width * 2 + 2))).toEqual(referenceLE(0x123n, width));
+    expect([...bytes.subarray(0, 2), ...bytes.subarray(width * 2 + 2)]).toEqual(Array(5).fill(0xaa));
+  });
+
+  it("sign-extends sparse negatives without materializing a width-sized unsigned BigInt", () => {
+    const width = 4096;
+    const asUintN = vi.spyOn(BigInt, "asUintN");
+    try {
+      const expected = Buffer.alloc(width, 0xff);
+      expected[width - 2] = 0xfe;
+      expect(js.toSignedBufferBE(-257n, width)).toEqual(expected);
+      expect(js.toSignedBufferLE(-257n, width)).toEqual(expected.reverse());
+      expect(asUintN).not.toHaveBeenCalledWith(width * 8, -257n);
+    } finally {
+      asUintN.mockRestore();
+    }
+  });
 });

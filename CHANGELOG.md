@@ -14,11 +14,13 @@ All notable changes to this project are documented in this file.
   - The release smoke test now checks that the CommonJS build loads the same native prebuild on all eight targets.
 
 ### Changed
-- **Faster pure-JS writes from 16 bytes up.** The JS writer now formats the value as hex and lets Buffer decode it, instead of shifting the BigInt one word at a time. On Node 24 (Windows x64), allocating `/js` writes went from 2.31 to 4.61 million/s at 32 bytes BE (2.41 to 3.95 LE), and from 0.31 to 1.35 million/s at 256 bytes. BE writes now match the Buffer-plus-hex baseline. Overflow still keeps the low `width` bytes. Native writes, and widths below 16, are unchanged. The browser build keeps the word loop, because its Buffer polyfill decodes hex in JavaScript.
-- Signed writes convert negative values with `BigInt.asUintN` before writing, so they no longer need a separate JS path when the native addon is loaded.
+- **Faster pure-JS wide writes.** On Node, the root and `/js` writers use Buffer's hex decoder at widths of 16 bytes or more. Large inputs are truncated before formatting, and large outputs use a byte fill for padding. The browser build uses the word loop.
+- Signed writes use the native addon for negative values up to 256 bytes when available. Wider negative values are sign-extended directly into the output in JavaScript.
 - Development: TypeScript 6.0 and typedoc 0.28.20. GitHub Actions moved to checkout v7, setup-node v7, upload-artifact v7, and download-artifact v8.
 
 ### Fixed
+- Valid wide negative values could hit the JavaScript engine's BigInt size limit while constructing a temporary unsigned value.
+- Fixed-width and batch `*Into` declarations accept the same `ByteInput` targets as the implementation, including `DataView`.
 - A local Windows build from a shell that reported the drive letter in lower case bundled a second copy of the native loader. Published builds, which come from Linux, were not affected.
 
 ## [2.4.0] - 2026-12-04
@@ -32,7 +34,7 @@ All notable changes to this project are documented in this file.
   - `readScaleCompact`, `writeScaleCompactInto`, `encodeScaleCompact` and `scaleCompactByteLength`, with the same return shapes.
   - Supports all four modes, up to 2^536 − 1: 67 payload bytes plus the prefix byte.
 - Both readers reject non-canonical (longer than necessary) and truncated encodings. Both writers write nothing when the target is too small. Tests cover every mode boundary and the published SCALE reference vectors.
-- `ByteInput` is now exported. It is the input type accepted by all readers and `*Into` writers: `Uint8Array` (including `Buffer`), `Uint8ClampedArray`, `Int8Array`, `DataView`, `ArrayBuffer`, and `SharedArrayBuffer`.
+- `ByteInput` is now exported. It covers `Uint8Array` (including `Buffer`), `Uint8ClampedArray`, `Int8Array`, `DataView`, `ArrayBuffer`, and `SharedArrayBuffer`.
 
 ### Fixed
 - **TypeScript declarations were missing from the published tarball.** Declarations now build straight into `dist/`, and the packed-install check compiles a TypeScript consumer against them.

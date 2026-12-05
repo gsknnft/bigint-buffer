@@ -43,7 +43,7 @@ const resolveMaxBits = (maxBits: number | undefined, fn: string): number => {
 };
 
 const assertOffset = (offset: number, fn: string): void => {
-  if (!Number.isInteger(offset) || offset < 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError(`${fn}: offset must be a non-negative integer`);
   }
 };
