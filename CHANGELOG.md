@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-04
+
 ### Added
 - **Bitcoin CompactSize.**
   - `readCompactSize` returns `{ value, bytesRead }`, and `writeCompactSizeInto` returns the number of bytes written.
