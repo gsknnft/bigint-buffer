@@ -4,7 +4,7 @@
 [![Node Version](https://img.shields.io/node/v/@gsknnft/bigint-buffer.svg?style=flat-square)](https://nodejs.org)
 [![Security Status](https://img.shields.io/badge/security-reviewed-green?style=flat-square)](SECURITY.md)
 
-BigInt and Buffer conversion for Node.js and browsers, with optional native acceleration, writes into reusable buffers, and fixed-point and base-conversion helpers.
+BigInt and Buffer conversion for Node.js and browsers, as ESM or CommonJS, with optional native acceleration, writes into reusable buffers, and fixed-point and base-conversion helpers.
 
 ## Install
 
@@ -175,7 +175,7 @@ It also works as a drop-in replacement for `bigint-buffer@1.x`:
 + import { toBigIntBE, toBigIntLE, toBufferBE, toBufferLE } from "@gsknnft/bigint-buffer/js";
 ```
 
-The four functions keep the 1.x signatures. They also accept `Uint8Array` and `ArrayBuffer`, and they throw `RangeError` on an invalid `width` where 1.x did not. The package is ESM; CommonJS `require()` works on Node 22.12 and later.
+The four functions keep the 1.x signatures. They also accept `Uint8Array` and `ArrayBuffer`, and they throw `RangeError` on an invalid `width` where 1.x did not. `require("@gsknnft/bigint-buffer/js")` works too; see [ESM and CommonJS](#esm-and-commonjs).
 
 ## Browser Support
 
@@ -199,7 +199,18 @@ Native binaries cannot load from inside an asar archive, so unpack `node_modules
 | `@gsknnft/bigint-buffer/conversion` | Conversion helpers, with the same native loading policy on Node |
 | `@gsknnft/bigint-buffer/build/Release/bigint_buffer.node` | Direct path to a locally built addon after `npm run rebuild` syncs it into `dist`. Published installs load from `prebuilds/` instead. |
 
-The package ships synchronous ESM with TypeScript declarations. CommonJS can load it through Node's `require(esm)` support.
+## ESM and CommonJS
+
+Every entry point ships as ESM and as CommonJS, each with its own TypeScript declarations:
+
+```js
+import { toBigIntBE } from "@gsknnft/bigint-buffer";       // dist/index.js
+const { toBigIntBE } = require("@gsknnft/bigint-buffer");  // dist/cjs/index.cjs
+```
+
+`require()` loads the CommonJS build directly, so it also works where Node's `require(esm)` does not, such as Jest's default CommonJS mode. Both builds use the same native loader and find the same prebuild. TypeScript resolves the matching declarations under `nodenext`, `bundler`, and the legacy `node10` resolution.
+
+If one process loads the package both ways, it gets two independent copies of the JavaScript. The functions are stateless, and Node loads the native addon once, so this only matters if you compare objects across the two copies.
 
 ## Scripts
 
@@ -234,7 +245,7 @@ See the security policy for reporting, timing behavior, input-size consideration
 
 ## Upgrading from 1.x
 
-2.0.0 moved to ESM and removed the nested `bigint-conversion` package. Browser bundlers use the same import paths as Node. [Migration notes](CHANGELOG.md)
+2.0.0 moved to ESM and removed the nested `bigint-conversion` package. 2.5.0 added a CommonJS build back, so `require()` works again. Browser bundlers use the same import paths as Node. [Migration notes](CHANGELOG.md)
 
 ## License
 

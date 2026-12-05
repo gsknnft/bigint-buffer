@@ -64,7 +64,7 @@ jobs:
           npx prebuildify --napi --tag-libc
           rm -rf build
           find prebuilds -name '*.node' -exec nm -u {} + | grep '__ubsan_handle_'
-          npx vite build
+          npx vite build && npx vite build --mode cjs
           node scripts/test-native-prebuild.mjs glibc
 
       # N-API prebuilds are ABI-stable, so one build per platform/arch covers
@@ -81,7 +81,7 @@ jobs:
           rm -rf prebuilds
           npx prebuildify --napi --strip ${{ startsWith(matrix.name, 'linux') && '--tag-libc' || '' }} ${{ matrix.flags }}
           rm -rf build
-          npx vite build
+          npx vite build && npx vite build --mode cjs
           node scripts/test-native-prebuild.mjs ${{ endsWith(matrix.name, '-glibc') && 'glibc' || '' }}
           ls -R prebuilds
 
@@ -94,7 +94,7 @@ jobs:
             rm -rf prebuilds
             npx prebuildify --napi --strip --tag-libc
             rm -rf build
-            npx vite build
+            npx vite build && npx vite build --mode cjs
             node scripts/test-native-prebuild.mjs musl
             ls -R prebuilds
           '

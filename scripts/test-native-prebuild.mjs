@@ -3,12 +3,14 @@
 // Loads the package the way consumers do (dist/index.js with
 // BIGINT_BUFFER_REQUIRE_NATIVE=1), so it tests the package's own resolver
 // rather than loading the binary directly. Checks:
+//   - the CommonJS build (dist/cjs/) loads the same binary
 //   - native loading succeeded and came from prebuilds/<platform>-<arch>/
 //   - on Linux, the binary's libc tag matches the expected libc (argv[2])
 //   - BE/LE reads and writes match a reference at word and staging-buffer
 //     boundaries, on offset slices.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -27,6 +29,19 @@ const { nativeBinaryPath } = await import(pathToFileURL(resolve(root, "dist", "c
 
 assert.equal(lib.isNative, true, "package entry did not load the native addon");
 const loaded = relative(root, nativeBinaryPath()).split(sep).join("/");
+
+// The CommonJS build derives its loader's require() from __filename instead of
+// import.meta.url; it must find the same prebuild.
+const cjsRequire = createRequire(import.meta.url);
+const cjsLib = cjsRequire(resolve(root, "dist", "cjs", "index.cjs"));
+const cjsConverter = cjsRequire(resolve(root, "dist", "cjs", "converter.cjs"));
+assert.equal(cjsLib.isNative, true, "CommonJS entry did not load the native addon");
+assert.equal(
+  relative(root, cjsConverter.nativeBinaryPath()).split(sep).join("/"),
+  loaded,
+  "CommonJS entry loaded a different binary",
+);
+assert.equal(cjsLib.toBigIntLE(cjsLib.toBufferLE(2n ** 130n + 7n, 17)), 2n ** 130n + 7n, "CommonJS round trip");
 const target = `${process.platform}-${process.arch}`;
 assert.ok(loaded.startsWith(`prebuilds/${target}/`), `loaded ${loaded}, expected prebuilds/${target}/`);
 if (process.platform === "linux") {

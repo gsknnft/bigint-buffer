@@ -2,29 +2,62 @@
   "name": "@gsknnft/bigint-buffer",
   "version": "2.4.0",
   "type": "module",
-  "description": "Modern, ESM-only bigint/Buffer conversion with optional native acceleration and fixed-point helpers",
-  "main": "dist/index.js",
+  "description": "Modern bigint/Buffer conversion for ESM and CommonJS, with optional native acceleration and fixed-point helpers",
+  "main": "dist/cjs/index.cjs",
   "module": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "types": "dist/cjs/index.d.cts",
   "browser": "./dist/browser/index.js",
+  "typesVersions": {
+    "*": {
+      "conversion": ["dist/cjs/conversion.d.cts"],
+      "js": ["dist/cjs/index.d.cts"]
+    }
+  },
   "gypfile": false,
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "browser": "./dist/browser/index.js",
-      "import": "./dist/index.js",
+      "browser": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/browser/index.js"
+      },
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/index.cjs"
+      },
       "default": "./dist/index.js"
     },
     "./conversion": {
-      "types": "./dist/conversion.d.ts",
-      "browser": "./dist/browser/conversion.js",
-      "import": "./dist/conversion.js",
+      "browser": {
+        "types": "./dist/conversion.d.ts",
+        "default": "./dist/browser/conversion.js"
+      },
+      "import": {
+        "types": "./dist/conversion.d.ts",
+        "default": "./dist/conversion.js"
+      },
+      "require": {
+        "types": "./dist/cjs/conversion.d.cts",
+        "default": "./dist/cjs/conversion.cjs"
+      },
       "default": "./dist/conversion.js"
     },
     "./js": {
-      "types": "./dist/index.d.ts",
-      "browser": "./dist/browser/index.js",
-      "import": "./dist/js.js",
+      "browser": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/browser/index.js"
+      },
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/js.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/js.cjs"
+      },
       "default": "./dist/js.js"
     },
     "./build/Release/bigint_buffer.node": "./dist/build/Release/bigint_buffer.node",
@@ -54,7 +87,7 @@
     "typedoc": "typedoc --out docs src/index.ts src/conversion.ts --excludePrivate --excludeProtected --exclude \"**/*+(spec|test|bench).ts\"",
     "sync:native": "tsx ./scripts/sync-native.ts",
     "declare": "tsc -p tsconfig.declarations.json --declaration --emitDeclarationOnly --outDir dist",
-    "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && vite build --mode js && npm run declare && npm run sync:native",
+    "build": "tsc --noEmit -p tsconfig.json && vite build && vite build --mode browser && vite build --mode js && vite build --mode cjs && vite build --mode js-cjs && npm run declare && node scripts/emit-cjs-types.mjs && npm run sync:native",
     "rebuild": "node-gyp rebuild && npm run build",
     "prebuilds": "prebuildify --napi --strip",
     "clean": "node -e \"const fs=require('node:fs');for(const p of ['build','dist','node_modules'])fs.rmSync(p,{recursive:true,force:true});fs.rmSync('package-lock.json',{force:true});\"",

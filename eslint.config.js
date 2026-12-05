@@ -8,6 +8,7 @@ export default defineConfig([
       "**/build/**",
       "**/dist/**",
       "**/coverage/**",
+      "docs/**",
       "**/.rollup.cache/**",
       "**/node_modules/**",
       "**/prebuilds/**",

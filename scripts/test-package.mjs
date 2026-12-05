@@ -68,6 +68,21 @@ try {
   }
   assert.deepEqual(manifest.dependencies ?? {}, {});
 
+  // Each entry must resolve to its own format: ESM files for import, the
+  // CommonJS build for require, so require() never goes through require(esm).
+  const entries = { ".": "index", "./conversion": "conversion", "./js": "js" };
+  for (const [subpath, file] of Object.entries(entries)) {
+    const specifier = `@gsknnft/bigint-buffer${subpath.slice(1)}`;
+    const resolved = execFileSync(process.execPath, ["--input-type", "module", "--eval", `
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      console.log(JSON.stringify([import.meta.resolve(${JSON.stringify(specifier)}), require.resolve(${JSON.stringify(specifier)})]));
+    `], { cwd: scratch, encoding: "utf8" });
+    const [esm, cjs] = JSON.parse(resolved);
+    assert.ok(esm.endsWith(`/dist/${file}.js`), `import ${specifier} resolved to ${esm}`);
+    assert.ok(cjs.replaceAll("\\", "/").endsWith(`/dist/cjs/${file}.cjs`), `require ${specifier} resolved to ${cjs}`);
+  }
+
   for (const [format, load] of [
     ["module", `
       import * as lib from "@gsknnft/bigint-buffer";
@@ -76,6 +91,9 @@ try {
     ["commonjs", `
       const lib = require("@gsknnft/bigint-buffer");
       const conversion = require("@gsknnft/bigint-buffer/conversion");
+      if (typeof lib !== "object" || "default" in lib || typeof lib.toBigIntBE !== "function") {
+        throw new Error("require() did not return the named exports");
+      }
     `],
   ]) {
     execFileSync(process.execPath, ["--input-type", format, "--eval", `
@@ -101,9 +119,12 @@ try {
 
   // The /js entry must contain no native loading code at all, and must stay
   // pure JS even when native loading is required and a prebuild is present.
-  const jsEntry = readFileSync(join(installed, "dist", "js.js"), "utf8");
-  for (const needle of ["bindings", "node-gyp-build", "createRequire", "dlopen", "getBuiltinModule", ".node\""]) {
-    assert.ok(!jsEntry.includes(needle), `dist/js.js references ${needle}`);
+  for (const path of ["dist/js.js", "dist/cjs/js.cjs"]) {
+    const jsEntry = readFileSync(join(installed, path), "utf8");
+    for (const needle of ["bindings", "node-gyp-build", "createRequire", "dlopen", "getBuiltinModule", ".node\""]) {
+      assert.ok(!jsEntry.includes(needle), `${path} references ${needle}`);
+    }
+    assert.doesNotMatch(jsEntry, /require\("\.\//, `${path} must be self-contained`);
   }
   for (const { path } of pack.files.filter(({ path }) => path.startsWith("dist/browser/") && path.endsWith(".js"))) {
     const entry = readFileSync(join(installed, path), "utf8");
@@ -141,28 +162,48 @@ try {
     const result: CompactReadResult = readCompactSize(input);
     toBigIntLE(encodeScaleCompact(result.value));
   `);
+  // A CommonJS consumer gets the .d.cts declarations through the require
+  // condition, or through "types" under the legacy node10 resolution.
+  const cjsConsumer = `
+    import { readCompactSize, type ByteInput, type CompactReadResult } from "@gsknnft/bigint-buffer";
+    import { toBigIntLE } from "@gsknnft/bigint-buffer/conversion";
+    const input: ByteInput = new DataView(new ArrayBuffer(1));
+    const result: CompactReadResult = readCompactSize(input);
+    toBigIntLE(Buffer.from([Number(result.value)]));
+  `;
+  writeFileSync(join(scratch, "consumer.cts"), cjsConsumer);
+  writeFileSync(join(scratch, "legacy.ts"), `${cjsConsumer}
+    import { isNative } from "@gsknnft/bigint-buffer/js";
+    const pure: boolean = isNative;
+  `);
   const typeRoots = dirname(dirname(require.resolve("@types/node/package.json")));
-  for (const module of ["nodenext", "preserve"]) {
-    execFileSync(process.execPath, [
-      require.resolve("typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2022",
-      "--module", module, "--types", "node", "--typeRoots", typeRoots, "consumer.mts",
-    ], { cwd: scratch, stdio: "inherit" });
-  }
+  const tsc = (...args) => execFileSync(process.execPath, [
+    require.resolve("typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2022",
+    "--types", "node", "--typeRoots", typeRoots, ...args,
+  ], { cwd: scratch, stdio: "inherit" });
+  for (const module of ["nodenext", "preserve"]) tsc("--module", module, "consumer.mts");
+  tsc("--module", "nodenext", "consumer.cts");
+  tsc("--module", "commonjs", "--moduleResolution", "node10", "--ignoreDeprecations", "6.0", "legacy.ts");
   if (verifyNative) {
     const env = { ...process.env, BIGINT_BUFFER_REQUIRE_NATIVE: "1" };
     delete env.BIGINT_BUFFER_DISABLE_NATIVE;
     delete env.BIGINT_BUFFER_NATIVE_PATH;
-    execFileSync(process.execPath, ["--input-type", "module", "--eval", `
-      import * as lib from "@gsknnft/bigint-buffer";
-      const n = 2n ** 200n + 5n;
-      if (!lib.isNative || lib.toBigIntBE(lib.toBufferBE(n, 32)) !== n) {
-        throw new Error("Packed native prebuild failed");
-      }
-    `], {
-      cwd: scratch,
-      env,
-      stdio: "inherit",
-    });
+    for (const [format, load] of [
+      ["module", `import * as lib from "@gsknnft/bigint-buffer";`],
+      ["commonjs", `const lib = require("@gsknnft/bigint-buffer");`],
+    ]) {
+      execFileSync(process.execPath, ["--input-type", format, "--eval", `
+        ${load}
+        const n = 2n ** 200n + 5n;
+        if (!lib.isNative || lib.toBigIntBE(lib.toBufferBE(n, 32)) !== n) {
+          throw new Error("Packed native prebuild failed (${format})");
+        }
+      `], {
+        cwd: scratch,
+        env,
+        stdio: "inherit",
+      });
+    }
     console.log(`Packed native prebuild loaded on ${process.platform}-${process.arch}`);
   }
   if (releaseTarball) {

@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **CommonJS build.** Every entry point (`.`, `/conversion`, `/js`) now has a `require` export condition pointing at `dist/cjs/*.cjs`, with `.d.cts` declarations.
+  - `require()` no longer depends on Node's `require(esm)`, so the package works in Jest's default CommonJS mode and other CommonJS-only loaders.
+  - `main` and `types` point at the CommonJS build, and `typesVersions` maps the subpaths, so TypeScript's legacy `node10` resolution finds the declarations.
+  - `import` resolves to the same ESM files as before.
+  - The release smoke test now checks that the CommonJS build loads the same native prebuild on all eight targets.
+
+### Changed
+- Development: TypeScript 6.0 and typedoc 0.28.20. GitHub Actions moved to checkout v7, setup-node v7, upload-artifact v7, and download-artifact v8.
+
+### Fixed
+- A local Windows build from a shell that reported the drive letter in lower case bundled a second copy of the native loader. Published builds, which come from Linux, were not affected.
+
 ## [2.4.0] - 2026-12-04
 
 ### Added
