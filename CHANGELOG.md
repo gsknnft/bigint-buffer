@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file.
   - The release smoke test now checks that the CommonJS build loads the same native prebuild on all eight targets.
 
 ### Changed
+- **Faster pure-JS writes from 16 bytes up.** The JS writer now formats the value as hex and lets Buffer decode it, instead of shifting the BigInt one word at a time. On Node 24 (Windows x64), allocating `/js` writes went from 2.31 to 4.61 million/s at 32 bytes BE (2.41 to 3.95 LE), and from 0.31 to 1.35 million/s at 256 bytes. BE writes now match the Buffer-plus-hex baseline. Overflow still keeps the low `width` bytes. Native writes, and widths below 16, are unchanged. The browser build keeps the word loop, because its Buffer polyfill decodes hex in JavaScript.
+- Signed writes convert negative values with `BigInt.asUintN` before writing, so they no longer need a separate JS path when the native addon is loaded.
 - Development: TypeScript 6.0 and typedoc 0.28.20. GitHub Actions moved to checkout v7, setup-node v7, upload-artifact v7, and download-artifact v8.
 
 ### Fixed

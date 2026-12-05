@@ -147,7 +147,29 @@ const readBEAt = (buf: Buffer, start: number, len: number): bigint => {
   return result;
 };
 
+// From 16 bytes, formatting the value as hex and letting Buffer decode it
+// natively beats shifting a BigInt per word: about 2x at 32 bytes, and the
+// shift loop grows quadratically with width. Keeping the last 2 * width digits
+// truncates overflow to the low bytes, like the word loop. The browser build's
+// Buffer polyfill decodes hex in JS, so it keeps the word loop.
+const HEX_WRITE_MIN_WIDTH = 16;
+const useHexWrites = !IS_BROWSER;
+
+const writeHexBE = (num: bigint, target: Buffer, start: number, width: number): void => {
+  const digits = width * 2;
+  let hex = num.toString(16);
+  if (hex.length > digits) hex = hex.slice(hex.length - digits);
+  else if (hex.length < digits) hex = hex.padStart(digits, "0");
+  target.write(hex, start, width, "hex");
+};
+
+// The writers take non-negative values; writeSigned converts with asUintN.
 const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
+  if (useHexWrites && width >= HEX_WRITE_MIN_WIDTH) {
+    writeHexBE(num, target, start, width);
+    target.subarray(start, start + width).reverse();
+    return;
+  }
   let remaining = num;
   let offset = start;
   const end = start + width;
@@ -165,6 +187,10 @@ const writeLEAt = (num: bigint, target: Buffer, start: number, width: number): v
 };
 
 const writeBEAt = (num: bigint, target: Buffer, start: number, width: number): void => {
+  if (useHexWrites && width >= HEX_WRITE_MIN_WIDTH) {
+    writeHexBE(num, target, start, width);
+    return;
+  }
   let remaining = num;
   let offset = start + width;
 
@@ -361,10 +387,9 @@ function writeSigned(num: bigint, width: number, bigEndian: boolean): Buffer {
   if (BigInt.asIntN(width * 8, num) !== num) {
     throw new RangeError(`Signed integer does not fit in ${width} bytes`);
   }
-  // Arithmetic right shifts sign-extend negative values in the JS writer.
-  // The native writer only accepts non-negative inputs.
-  const writer = num < 0n ? jsConverter : converter;
-  return writer.fromBigInt(num, Buffer.allocUnsafe(width), bigEndian);
+  // Two's complement is the low width * 8 bits, which both writers handle as
+  // a non-negative value.
+  return converter.fromBigInt(BigInt.asUintN(width * 8, num), Buffer.allocUnsafe(width), bigEndian);
 }
 
 /** Read a big-endian two's-complement integer. */
